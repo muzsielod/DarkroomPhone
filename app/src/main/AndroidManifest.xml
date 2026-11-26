@@ -6,15 +6,19 @@
         android:label="Darkroom Phone"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity
-            android:name=".RawCaptureActivity"
-            android:exported="false" />
-        <activity
-            android:name=".MainActivity"
+            android:name=".CameraActivity"
+            android:screenOrientation="fullSensor"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity
+            android:name=".RawCaptureActivity"
+            android:exported="false" />
+        <activity
+            android:name=".MainActivity"
+            android:exported="false" />
     </application>
 </manifest>
