@@ -1,0 +1,46 @@
+# Priority 5: conservative stock-family profile refinement; creative approximation, not scan-calibrated.
+artwork=pro400h
+order=12
+profileRevision=5
+# Fujifilm Pro 400H inspired; provisional, not calibrated.
+name=Fujifilm Pro 400H
+description=Soft pastel colour and cool shadows
+logo=PH
+accent=7BAA91
+contrast=0.88
+highlightRolloff=35
+black=0.03
+white=0.985
+sat=0.90
+gammaR=1.005
+gammaG=0.985
+gammaB=1.00
+shadowG=0.008
+shadowB=0.010
+highR=0.005
+highG=0.006
+grain=0.28
+grainSize=1
+halation=0.15
+halationRadius=0.03
+halationR=1.0
+halationG=0.5
+halationB=0.3
+halationThreshold=0.75
+halationSoftness=0.14
+halationBloom=0.18
+mixRG=0.01
+mixGB=0.04
+satHigh=-0.2
+grainColor=0.3
+toneToe=0.042
+toneShoulder=0.42
+# Film-specific hue response: small local adjustments, not a global saturation shift.
+hueSatRed=0.010
+hueSatOrange=0.025
+hueSatYellow=-0.025
+hueSatGreen=-0.080
+hueSatCyan=-0.020
+hueSatBlue=0.030
+hueShiftGreen=2.000
+hueShiftCyan=1.000
