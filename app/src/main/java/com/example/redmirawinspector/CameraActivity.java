@@ -100,6 +100,7 @@ public class CameraActivity extends Activity {
     private Image pendingRawImage;
     private TotalCaptureResult pendingRawResult;
     private boolean rawDevelopmentStarted = false;
+    private int rawCaptureOrientation = 0;
     private volatile boolean rawEnabled = false;
     private final AtomicBoolean rawFallbackStarted = new AtomicBoolean(false);
     private volatile String captureFallbackNote = "";
@@ -879,6 +880,7 @@ public class CameraActivity extends Activity {
         try {
             CaptureRequest.Builder still = camera.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE);
             final boolean useRaw = rawEnabled && !frontCamera && rawReader != null;
+            rawCaptureOrientation = jpegOrientation();
             rawFallbackStarted.set(false);
             captureFallbackNote = "";
             synchronized (rawCaptureLock) {
@@ -985,7 +987,7 @@ public class CameraActivity extends Activity {
             pendingRawImage = null;
             pendingRawResult = null;
         }
-        enqueueRawFilmDevelopment(image, result, characteristics);
+        enqueueRawFilmDevelopment(image, result, characteristics, rawCaptureOrientation);
     }
 
     private void captureJpegFallback(String reason) {
@@ -1032,7 +1034,7 @@ public class CameraActivity extends Activity {
     }
 
     private void enqueueRawFilmDevelopment(Image rawImage, TotalCaptureResult result,
-            CameraCharacteristics captureCharacteristics) {
+            CameraCharacteristics captureCharacteristics, int captureOrientation) {
         final FilmStock film = selectedFilm == null
                 ? new FilmStock("neutral", "Neutral", "No film look") : selectedFilm;
         final DevelopSettings settings = Prefs.settings(getApplicationContext(), film);
@@ -1047,7 +1049,7 @@ public class CameraActivity extends Activity {
                     dngTemp = File.createTempFile("darkroom-raw-", ".dng", getCacheDir());
                     try (FileOutputStream output = new FileOutputStream(dngTemp)) {
                         DngCreator creator = new DngCreator(captureCharacteristics, result);
-                        int rotation = jpegOrientation();
+                        int rotation = captureOrientation;
                         int exifOrientation = rotation == 90 ? 6 : rotation == 180 ? 3 : rotation == 270 ? 8 : 1;
                         try {
                             creator.setOrientation(exifOrientation);
