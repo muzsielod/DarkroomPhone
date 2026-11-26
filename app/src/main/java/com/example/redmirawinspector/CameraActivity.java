@@ -877,7 +877,14 @@ public class CameraActivity extends Activity {
         refreshShutterState();
         try {
             CaptureRequest.Builder still = camera.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE);
-            still.addTarget(jpegReader.getSurface());
+            final boolean useRaw = rawEnabled && !frontCamera && rawReader != null;
+            rawFallbackStarted.set(false);
+            synchronized (rawCaptureLock) {
+                rawDevelopmentStarted = false;
+                pendingRawResult = null;
+                if (pendingRawImage != null) { pendingRawImage.close(); pendingRawImage = null; }
+            }
+            still.addTarget(useRaw ? rawReader.getSurface() : jpegReader.getSurface());
             still.set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO);
             still.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
             still.set(CaptureRequest.CONTROL_AF_TRIGGER, CaptureRequest.CONTROL_AF_TRIGGER_START);
@@ -915,15 +922,21 @@ public class CameraActivity extends Activity {
                             }, cameraHandler);
                         }
                     } catch (CameraAccessException ignored) { }
+                    if (useRaw) {
+                        synchronized (rawCaptureLock) { pendingRawResult = result; }
+                        tryStartRawDevelopment();
+                    }
                 }
                 @Override public void onCaptureFailed(CameraCaptureSession s, CaptureRequest request,
                         android.hardware.camera2.CaptureFailure failure) {
-                    finishCapture("Camera capture failed");
+                    if (useRaw) captureJpegFallback("RAW capture failed (reason " + failure.getReason() + ")");
+                    else finishCapture("Camera capture failed");
                 }
             }, cameraHandler);
             showStatus("Capturing…");
         } catch (CameraAccessException | IllegalArgumentException e) {
-            finishCapture("Capture failed: " + e.getMessage());
+            if (rawEnabled && !frontCamera) captureJpegFallback("RAW capture request failed: " + e.getMessage());
+            else finishCapture("Capture failed: " + e.getMessage());
         }
     }
 
