@@ -8,6 +8,7 @@ import android.content.ContentValues;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.drawable.BitmapDrawable;
 import android.graphics.Matrix;
 import android.graphics.RectF;
 import android.graphics.ImageFormat;
@@ -164,6 +165,9 @@ public class CameraActivity extends Activity {
                 else if (orientation < 225) rounded = 180;
                 else rounded = 270;
                 deviceOrientation = rounded;
+                if (previewView != null && previewView.isAvailable()) {
+                    configurePreviewTransform(previewView.getWidth(), previewView.getHeight());
+                }
             }
         };
         buildInterface();
@@ -185,7 +189,7 @@ public class CameraActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(0xff080808);
-        FrameLayout pictureArea = new FrameLayout(this);
+        FrameLayout pictureArea = new AspectRatioFrameLayout(this);
         pictureArea.setBackgroundColor(0xff101010);
         previewView = new TextureView(this);
         previewView.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
@@ -236,12 +240,15 @@ public class CameraActivity extends Activity {
         LinearLayout.LayoutParams shutterParams = new LinearLayout.LayoutParams(0, -2, 1f);
         shutterParams.setMargins(8, 0, 8, 0);
         row.addView(shutterButton, shutterParams);
-        galleryButton = makeButton("Gallery");
+        galleryButton = makeButton("▭");
+        galleryButton.setContentDescription("Open latest photo in gallery");
+        galleryButton.setTextSize(34);
         galleryButton.setOnClickListener(v -> openGalleryChooser());
         row.addView(galleryButton, new LinearLayout.LayoutParams(0, -2, 1.15f));
         controls.addView(row);
         root.addView(controls, new LinearLayout.LayoutParams(-1, -2));
         setContentView(root);
+        refreshGalleryThumbnail();
         updateShutterSpeedButton();
         updateCaptureModeStatus();
     }
@@ -270,6 +277,48 @@ public class CameraActivity extends Activity {
             startActivity(android.content.Intent.createChooser(intent, "Open photo with"));
         } catch (Exception e) {
             showStatus("No gallery app is available: " + e.getMessage());
+        }
+    }
+
+    private void refreshGalleryThumbnail() {
+        refreshGalleryThumbnail(findLatestDevelopedPhoto());
+    }
+
+    private void refreshGalleryThumbnail(Uri photoUri) {
+        if (galleryButton == null) return;
+        if (photoUri == null) {
+            galleryButton.setCompoundDrawables(null, null, null, null);
+            galleryButton.setText("▭");
+            galleryButton.setContentDescription("No photos yet");
+            return;
+        }
+        try (InputStream input = getContentResolver().openInputStream(photoUri)) {
+            if (input == null) throw new IOException("Photo cannot be opened");
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            // Decode dimensions from a separate stream because bounds decoding consumes its input.
+            try (InputStream boundsInput = getContentResolver().openInputStream(photoUri)) {
+                BitmapFactory.decodeStream(boundsInput, null, bounds);
+            }
+            int sample = 1;
+            while (bounds.outWidth / (sample * 2) >= 160 || bounds.outHeight / (sample * 2) >= 120) {
+                sample *= 2;
+            }
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inSampleSize = sample;
+            Bitmap bitmap = BitmapFactory.decodeStream(input, null, options);
+            if (bitmap == null) throw new IOException("Photo thumbnail could not be decoded");
+            BitmapDrawable drawable = new BitmapDrawable(getResources(), bitmap);
+            int width = (int) (64 * getResources().getDisplayMetrics().density);
+            int height = (int) (48 * getResources().getDisplayMetrics().density);
+            drawable.setBounds(0, 0, width, height);
+            galleryButton.setCompoundDrawables(null, drawable, null, null);
+            galleryButton.setText("");
+            galleryButton.setContentDescription("Open latest developed photo");
+        } catch (Exception e) {
+            galleryButton.setCompoundDrawables(null, null, null, null);
+            galleryButton.setText("▭");
+            galleryButton.setContentDescription("Open latest photo");
         }
     }
 
@@ -608,7 +657,7 @@ super.onDestroy();
 Size[] jpegSizes = map.getOutputSizes(ImageFormat.JPEG);
             Size jpegSize = choosePhotoSize(jpegSizes);
             Size[] previewSizes = map.getOutputSizes(SurfaceTexture.class);
-            previewSize = choosePreviewSize(previewSizes);
+            previewSize = choosePreviewSize(previewSizes, jpegSize);
 
             if (jpegReader != null) jpegReader.close();
 jpegReader = ImageReader.newInstance(jpegSize.getWidth(), jpegSize.getHeight(),
@@ -681,18 +730,18 @@ lastAutoExposureNs = 0;
         return best;
     }
 
-    private Size choosePreviewSize(Size[] sizes) {
-        if (sizes == null || sizes.length == 0) return new Size(1280, 720);
-        int viewWidth = Math.max(1, previewView.getWidth());
-        int viewHeight = Math.max(1, previewView.getHeight());
-        double targetRatio = Math.max(viewWidth, viewHeight) / (double) Math.min(viewWidth, viewHeight);
+    private Size choosePreviewSize(Size[] sizes, Size photoSize) {
+        if (sizes == null || sizes.length == 0) return new Size(1280, 960);
+        double targetRatio = photoSize.getWidth() / (double) photoSize.getHeight();
         Size best = sizes[0];
         double bestScore = Double.MAX_VALUE;
         for (Size size : sizes) {
             double ratio = Math.max(size.getWidth(), size.getHeight())
                     / (double) Math.min(size.getWidth(), size.getHeight());
-            double score = Math.abs(ratio - targetRatio)
-                    + ((long) size.getWidth() * size.getHeight() > 1920L * 1080L ? 0.15 : 0.0);
+            double ratioError = Math.abs(ratio - targetRatio);
+            long area = (long) size.getWidth() * size.getHeight();
+            double sizePenalty = area > 1920L * 1440L ? 0.15 : 0.0;
+            double score = ratioError * 10.0 + sizePenalty + area / 1.0e12;
             if (score < bestScore) { best = size; bestScore = score; }
         }
         return best;
@@ -700,24 +749,25 @@ lastAutoExposureNs = 0;
 
     private void configurePreviewTransform(int viewWidth, int viewHeight) {
         if (previewView == null || previewSize == null || viewWidth == 0 || viewHeight == 0) return;
-        int rotation = getWindowManager().getDefaultDisplay().getRotation();
-        int displayDegrees = rotation == Surface.ROTATION_90 ? 90
-                : rotation == Surface.ROTATION_180 ? 180
-                : rotation == Surface.ROTATION_270 ? 270 : 0;
+        int displayRotation = getWindowManager().getDefaultDisplay().getRotation();
+        int displayDegrees = displayRotation == Surface.ROTATION_90 ? 90
+                : displayRotation == Surface.ROTATION_180 ? 180
+                : displayRotation == Surface.ROTATION_270 ? 270 : 0;
         int relativeRotation = frontCamera
                 ? (sensorOrientation + displayDegrees) % 360
                 : (sensorOrientation - displayDegrees + 360) % 360;
-        Matrix matrix = new Matrix();
+        boolean swapped = relativeRotation == 90 || relativeRotation == 270;
+        float centerX = viewWidth / 2f, centerY = viewHeight / 2f;
         RectF viewRect = new RectF(0, 0, viewWidth, viewHeight);
-        boolean rotated = relativeRotation == 90 || relativeRotation == 270;
-        RectF bufferRect = rotated
+        RectF bufferRect = swapped
                 ? new RectF(0, 0, previewSize.getHeight(), previewSize.getWidth())
                 : new RectF(0, 0, previewSize.getWidth(), previewSize.getHeight());
-        float centerX = viewRect.centerX(), centerY = viewRect.centerY();
         bufferRect.offset(centerX - bufferRect.centerX(), centerY - bufferRect.centerY());
+        Matrix matrix = new Matrix();
         matrix.setRectToRect(viewRect, bufferRect, Matrix.ScaleToFit.FILL);
-        float scale = Math.max(viewHeight / (float) (rotated ? previewSize.getWidth() : previewSize.getHeight()),
-                viewWidth / (float) (rotated ? previewSize.getHeight() : previewSize.getWidth()));
+        float scale = Math.max(
+                viewHeight / (float) (swapped ? previewSize.getWidth() : previewSize.getHeight()),
+                viewWidth / (float) (swapped ? previewSize.getHeight() : previewSize.getWidth()));
         matrix.postScale(scale, scale, centerX, centerY);
         if (relativeRotation != 0) matrix.postRotate(relativeRotation, centerX, centerY);
         previewView.setTransform(matrix);
@@ -1287,6 +1337,7 @@ if (useRaw) {
                     throw new IOException("Could not publish developed photo");
                 }
             }
+            runOnUiThread(() -> refreshGalleryThumbnail(uri));
             return uri;
         } catch (IOException | RuntimeException e) {
             resolver.delete(uri, null, null);
