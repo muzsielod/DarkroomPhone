@@ -1,0 +1,44 @@
+# Priority 5: conservative stock-family profile refinement; creative approximation, not scan-calibrated.
+artwork=vision250d
+order=16
+profileRevision=5
+# Kodak Vision3 250D inspired; provisional, not calibrated.
+name=Kodak Vision3 250D
+description=Soft daylight colour and gentle highlights
+logo=VD
+accent=D7A35E
+contrast=0.93
+highlightRolloff=36
+black=0.028
+white=0.985
+sat=0.94
+gammaR=0.98
+gammaG=0.995
+gammaB=1.02
+shadowB=0.008
+highR=0.010
+highG=0.006
+highB=-0.004
+grain=0.32
+grainSize=1
+halation=0.15
+halationRadius=0.04
+halationR=1.0
+halationG=0.3
+halationB=0.1
+halationThreshold=0.74
+halationSoftness=0.16
+halationBloom=0.34
+mixRG=0.02
+satHigh=-0.2
+grainColor=0.3
+toneToe=0.038
+toneShoulder=0.48
+# Film-specific hue response: small local adjustments, not a global saturation shift.
+hueSatRed=0.010
+hueSatOrange=0.025
+hueSatYellow=0.015
+hueSatGreen=0.005
+hueSatCyan=-0.015
+hueSatBlue=0.015
+hueShiftOrange=0.500
