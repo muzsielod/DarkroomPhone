@@ -752,30 +752,20 @@ lastAutoExposureNs = 0;
     private void configurePreviewTransform(int viewWidth, int viewHeight) {
         if (previewView == null || previewSize == null || viewWidth == 0 || viewHeight == 0) return;
 
-        // The activity stays portrait so the controls never move. Use the physical
-        // device orientation, not the locked display rotation, for the camera image.
-        int relativeRotation = frontCamera
-                ? (sensorOrientation + deviceOrientation) % 360
-                : (sensorOrientation - deviceOrientation + 360) % 360;
-        boolean swapped = relativeRotation == 90 || relativeRotation == 270;
-
+        // Keep the camera buffer in its native orientation. Physical phone rotation
+        // changes only the preview viewport aspect ratio; it never rotates the image.
         float centerX = viewWidth / 2f;
         float centerY = viewHeight / 2f;
         RectF viewRect = new RectF(0, 0, viewWidth, viewHeight);
-        RectF bufferRect = swapped
-                ? new RectF(0, 0, previewSize.getHeight(), previewSize.getWidth())
-                : new RectF(0, 0, previewSize.getWidth(), previewSize.getHeight());
+        RectF bufferRect = new RectF(0, 0, previewSize.getWidth(), previewSize.getHeight());
         bufferRect.offset(centerX - bufferRect.centerX(), centerY - bufferRect.centerY());
 
         Matrix matrix = new Matrix();
         matrix.setRectToRect(viewRect, bufferRect, Matrix.ScaleToFit.FILL);
         float scale = Math.max(
-                viewHeight / (float) (swapped ? previewSize.getWidth() : previewSize.getHeight()),
-                viewWidth / (float) (swapped ? previewSize.getHeight() : previewSize.getWidth()));
+                viewHeight / (float) previewSize.getHeight(),
+                viewWidth / (float) previewSize.getWidth());
         matrix.postScale(scale, scale, centerX, centerY);
-        if (relativeRotation != 0) {
-            matrix.postRotate(relativeRotation, centerX, centerY);
-        }
         previewView.setTransform(matrix);
     }
 
