@@ -1,0 +1,27 @@
+# Priority 5: conservative stock-family profile refinement; creative approximation, not scan-calibrated.
+artwork=trix400
+order=20
+profileRevision=3
+# Kodak Tri-X 400 inspired; provisional, not calibrated.
+name=Kodak Tri-X 400
+description=Bold black and white with pronounced grain
+logo=TX
+accent=AAA9A0
+bw=true
+contrast=1.16
+highlightRolloff=23
+black=0.012
+white=1.00
+sat=0
+grain=0.68
+grainSize=2
+halation=0
+grainFloor=0.15
+
+# Stock-specific panchromatic response and characteristic tonal curve.
+# The values are creative RGB-band approximations, not measured emulsion data.
+bwRed=0.330
+bwGreen=0.560
+bwBlue=0.110
+toneToe=-0.010
+toneShoulder=0.23
