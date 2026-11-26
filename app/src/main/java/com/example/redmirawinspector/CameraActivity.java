@@ -1370,7 +1370,7 @@ public class CameraActivity extends Activity {
         synchronized (rawCaptureLock) {
             if (pendingRawImage != null) { pendingRawImage.close(); pendingRawImage = null; }
             pendingRawResult = null;
-            if (cameraCapturePending && !rawDevelopmentStarted) {
+            if (cameraCapturePending) {
                 finishCapture("Capture interrupted before RAW data was received");
             }
         }
