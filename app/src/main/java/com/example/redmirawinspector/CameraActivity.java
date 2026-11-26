@@ -763,20 +763,20 @@ lastAutoExposureNs = 0;
     private void configurePreviewTransform(int viewWidth, int viewHeight) {
         if (previewView == null || previewSize == null || viewWidth == 0 || viewHeight == 0) return;
 
-        // Keep the camera buffer in its native orientation. Physical phone rotation
-        // changes only the preview viewport aspect ratio; it never rotates the image.
+        // Keep the camera buffer in its native orientation and scale it exactly
+        // once to cover the preview viewport. The previous transform mapped the
+        // view into buffer coordinates and then scaled again, creating a false zoom.
         float centerX = viewWidth / 2f;
         float centerY = viewHeight / 2f;
-        RectF viewRect = new RectF(0, 0, viewWidth, viewHeight);
-        RectF bufferRect = new RectF(0, 0, previewSize.getWidth(), previewSize.getHeight());
-        bufferRect.offset(centerX - bufferRect.centerX(), centerY - bufferRect.centerY());
+        float scale = Math.max(
+                viewWidth / (float) previewSize.getWidth(),
+                viewHeight / (float) previewSize.getHeight());
 
         Matrix matrix = new Matrix();
-        matrix.setRectToRect(viewRect, bufferRect, Matrix.ScaleToFit.FILL);
-        float scale = Math.max(
-                viewHeight / (float) previewSize.getHeight(),
-                viewWidth / (float) previewSize.getWidth());
-        matrix.postScale(scale, scale, centerX, centerY);
+        matrix.setScale(scale, scale);
+        matrix.postTranslate(
+                centerX - previewSize.getWidth() * scale / 2f,
+                centerY - previewSize.getHeight() * scale / 2f);
         previewView.setTransform(matrix);
     }
 
