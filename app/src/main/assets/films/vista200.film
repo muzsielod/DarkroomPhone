@@ -1,0 +1,44 @@
+# Priority 5: conservative stock-family profile refinement; creative approximation, not scan-calibrated.
+artwork=vista200
+order=17
+profileRevision=5
+# Agfa Vista 200 inspired; provisional, not calibrated.
+name=Agfa Vista 200
+description=Soft warm colour, moderate grain
+logo=V
+accent=D66B38
+contrast=1.01
+highlightRolloff=26
+black=0.025
+white=0.99
+sat=1.00
+gammaR=0.98
+gammaG=0.995
+gammaB=1.025
+shadowR=0.003
+shadowG=0.004
+shadowB=0.004
+highR=0.008
+highG=0.004
+highB=-0.004
+grain=0.38
+grainSize=1
+halation=0
+halationRadius=0.035
+halationR=1.0
+halationG=0.4
+halationB=0.12
+mixRG=0.03
+satHigh=-0.15
+grainColor=0.4
+toneToe=0.022
+toneShoulder=0.30
+# Film-specific hue response: small local adjustments, not a global saturation shift.
+hueSatRed=0.020
+hueSatOrange=0.050
+hueSatYellow=0.050
+hueSatGreen=-0.010
+hueSatCyan=-0.010
+hueSatBlue=0.010
+hueShiftOrange=1.000
+hueShiftYellow=-1.000

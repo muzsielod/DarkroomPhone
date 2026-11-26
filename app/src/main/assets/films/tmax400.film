@@ -1,0 +1,29 @@
+# Kodak T-Max 400 inspired: neutral monochrome with smooth midtones and fine grain.
+# Priority 5: conservative stock-family profile refinement; creative approximation, not scan-calibrated.
+order=21
+profileRevision=3
+name=Kodak T-Max 400
+description=Black and white, smooth tones, fine grain
+logo=T
+artwork=tmax400
+accent=D4D4D4
+bw=true
+contrast=1.08
+highlightRolloff=24
+black=0.019
+white=1.00
+gammaR=0.98
+gammaG=0.98
+gammaB=0.98
+sat=0
+grain=0.35
+grainSize=1
+halation=0
+
+# Stock-specific panchromatic response and characteristic tonal curve.
+# The values are creative RGB-band approximations, not measured emulsion data.
+bwRed=0.295
+bwGreen=0.585
+bwBlue=0.120
+toneToe=0.016
+toneShoulder=0.40

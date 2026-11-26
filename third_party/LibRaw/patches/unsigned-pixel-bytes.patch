@@ -1,0 +1,10 @@
+diff --git a/jni/libraw/libraw.c b/jni/libraw/libraw.c
+--- a/jni/libraw/libraw.c
++++ b/jni/libraw/libraw.c
+@@ -235,5 +235,5 @@
+ 		for(y=0;y<image->height;y++){
+ 			for(x=0;x<image->width;x++){
+ 				int pos=(x+y*image->width)*3;
+-				image8[x+y*image->width]=	0xff000000 | (image->data[pos]<<16) | (image->data[pos+1]<<8) | (image->data[pos+2]);
++				image8[x+y*image->width]=	0xff000000 | (((unsigned char)image->data[pos])<<16) | (((unsigned char)image->data[pos+1])<<8) | ((unsigned char)image->data[pos+2]);
+ 			}

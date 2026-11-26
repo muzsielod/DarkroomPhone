@@ -1,0 +1,42 @@
+# Kodak Portra 160 inspired; provisional, not calibrated.
+# Priority 5: conservative stock-family profile refinement; creative approximation, not scan-calibrated.
+order=3
+profileRevision=5
+name=Kodak Portra 160
+description=Soft portrait colour and fine grain
+logo=P
+artwork=portra160
+accent=E3B3A1
+contrast=0.88
+highlightRolloff=36
+black=0.03
+white=0.98
+sat=0.89
+gammaR=0.97
+gammaG=1.00
+gammaB=1.03
+shadowR=0.000
+shadowG=0.005
+shadowB=0.008
+highR=0.010
+highG=0.006
+highB=-0.004
+grain=0.18
+grainSize=1
+halation=0
+mixRG=0.02
+mixBG=0.02
+satShadow=-0.05
+satHigh=-0.25
+grainFloor=0.12
+grainColor=0.25
+toneToe=0.035
+toneShoulder=0.38
+# Film-specific hue response: small local adjustments, not a global saturation shift.
+hueSatOrange=0.010
+hueSatYellow=-0.030
+hueSatGreen=-0.120
+hueSatCyan=-0.070
+hueSatBlue=-0.050
+hueShiftYellow=-1.500
+hueShiftGreen=1.000

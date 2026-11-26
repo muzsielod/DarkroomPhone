@@ -1,0 +1,30 @@
+# Ilford HP5 Plus 400 inspired: rich monochrome, smooth highlights and visible grain.
+# Priority 5: conservative stock-family profile refinement; creative approximation, not scan-calibrated.
+order=19
+profileRevision=3
+name=Ilford HP5 Plus 400
+description=Rich black and white, classic grain
+logo=HP5
+artwork=hp5plus400
+accent=BFC4BD
+bw=true
+contrast=1.12
+highlightRolloff=27
+black=0.014
+white=1.00
+gammaR=0.98
+gammaG=0.98
+gammaB=0.98
+sat=0
+grain=0.56
+grainSize=2
+halation=0
+grainFloor=0.15
+
+# Stock-specific panchromatic response and characteristic tonal curve.
+# The values are creative RGB-band approximations, not measured emulsion data.
+bwRed=0.320
+bwGreen=0.570
+bwBlue=0.110
+toneToe=0.005
+toneShoulder=0.33

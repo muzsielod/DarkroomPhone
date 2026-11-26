@@ -1,0 +1,46 @@
+# Priority 5: conservative stock-family profile refinement; creative approximation, not scan-calibrated.
+artwork=superia400
+order=8
+profileRevision=5
+# Fujifilm Superia X-TRA 400 inspired; provisional, not calibrated.
+name=Fujifilm Superia X-TRA 400
+description=Vibrant colour and cool green shadows
+logo=SUP
+accent=55A865
+contrast=1.07
+highlightRolloff=24
+black=0.02
+white=0.99
+sat=1.08
+gammaR=1.01
+gammaG=0.985
+gammaB=1.00
+shadowG=0.008
+shadowB=0.006
+highR=0.006
+highG=0.004
+grain=0.48
+grainSize=1
+halation=0.18
+halationRadius=0.03
+halationR=1.0
+halationG=0.35
+halationB=0.15
+halationThreshold=0.70
+halationSoftness=0.18
+halationBloom=0.28
+mixBR=0.02
+mixGB=0.05
+satHigh=-0.15
+grainColor=0.5
+toneToe=0.012
+toneShoulder=0.250
+# Film-specific hue response: small local adjustments, not a global saturation shift.
+hueSatRed=0.020
+hueSatOrange=0.030
+hueSatYellow=0.020
+hueSatGreen=0.100
+hueSatCyan=0.050
+hueSatBlue=0.020
+hueShiftGreen=2.000
+hueShiftCyan=1.000

@@ -1,0 +1,40 @@
+# Priority 5: conservative stock-family profile refinement; creative approximation, not scan-calibrated.
+artwork=ektar100
+order=9
+profileRevision=5
+# Kodak Ektar 100 inspired; provisional, not calibrated.
+name=Kodak Ektar 100
+description=Vivid warm colour and fine grain
+logo=E
+accent=C95744
+contrast=1.10
+highlightRolloff=22
+black=0.015
+white=0.99
+sat=1.15
+gammaR=0.98
+gammaG=0.995
+gammaB=1.01
+highR=0.008
+highG=0.004
+highB=-0.004
+grain=0.18
+grainSize=1
+halation=0
+mixRG=-0.02
+satShadow=0.05
+satHigh=-0.1
+grainColor=0.15
+toneToe=0.010
+toneShoulder=0.20
+# Film-specific hue response: small local adjustments, not a global saturation shift.
+hueSatRed=0.060
+hueSatOrange=0.080
+hueSatYellow=0.050
+hueSatGreen=0.070
+hueSatCyan=0.060
+hueSatBlue=0.060
+hueSatPurple=0.040
+hueSatMagenta=0.040
+hueShiftOrange=-1.000
+hueShiftGreen=-1.000

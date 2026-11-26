@@ -1,0 +1,26 @@
+# Fujifilm Neopan Acros 100 II inspired; provisional, not calibrated.
+# Priority 5: conservative stock-family profile refinement; creative approximation, not scan-calibrated.
+order=23
+profileRevision=2
+name=Fujifilm Neopan Acros 100 II
+description=Smooth black and white with fine grain
+logo=A
+artwork=acros100ii
+accent=C3C7C4
+bw=true
+contrast=1.05
+highlightRolloff=28
+black=0.018
+white=1.00
+sat=0
+grain=0.16
+grainSize=1
+halation=0
+
+# Stock-specific panchromatic response and characteristic tonal curve.
+# The values are creative RGB-band approximations, not measured emulsion data.
+bwRed=0.300
+bwGreen=0.590
+bwBlue=0.110
+toneToe=0.012
+toneShoulder=0.34

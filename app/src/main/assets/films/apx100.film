@@ -1,0 +1,26 @@
+# Priority 5: conservative stock-family profile refinement; creative approximation, not scan-calibrated.
+artwork=apx100
+order=25
+profileRevision=4
+# Agfa APX 100 inspired; provisional, not calibrated.
+name=AgfaPhoto APX 100
+description=Neutral monochrome, fine grain
+logo=APX
+accent=B5B8B2
+bw=true
+contrast=1.08
+highlightRolloff=22
+black=0.018
+white=1.00
+sat=0
+grain=0.30
+grainSize=1
+halation=0
+
+# Stock-specific panchromatic response and characteristic tonal curve.
+# The values are creative RGB-band approximations, not measured emulsion data.
+bwRed=0.320
+bwGreen=0.570
+bwBlue=0.110
+toneToe=0.004
+toneShoulder=0.25

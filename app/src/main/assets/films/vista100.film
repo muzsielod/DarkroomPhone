@@ -1,0 +1,43 @@
+# Agfa Vista 100 inspired: soft colour, gentle warmth and fine grain.
+# Priority 5: conservative stock-family profile refinement; creative approximation, not scan-calibrated.
+order=18
+profileRevision=5
+name=Agfa Vista 100
+description=Soft colour, gentle warmth, fine grain
+logo=V
+artwork=vista100
+accent=D55E37
+contrast=0.97
+highlightRolloff=27
+black=0.025
+white=0.99
+sat=0.96
+gammaR=0.985
+gammaG=0.995
+gammaB=1.01
+shadowR=0.002
+shadowG=0.004
+shadowB=0.004
+highR=0.006
+highG=0.003
+highB=-0.003
+grain=0.27
+grainSize=1
+halation=0
+halationRadius=0.035
+halationR=1.0
+halationG=0.4
+halationB=0.12
+mixRG=0.03
+satHigh=-0.15
+grainColor=0.35
+toneToe=0.026
+toneShoulder=0.33
+# Film-specific hue response: small local adjustments, not a global saturation shift.
+hueSatRed=0.010
+hueSatOrange=0.030
+hueSatYellow=0.030
+hueSatGreen=-0.020
+hueSatCyan=-0.010
+hueSatBlue=0.000
+hueShiftYellow=-1.000
