@@ -1272,8 +1272,8 @@ public class CameraActivity extends Activity {
         if (rawReader != null) {
             if (rawDevelopmentStarted && captureBusy.get()) {
                 synchronized (rawCaptureLock) {
-                    if (retainedRawReader != null) retainedRawReader.close();
-                    retainedRawReader = rawReader;
+                    if (retainedRawReader == null) retainedRawReader = rawReader;
+                    else rawReader.close();
                 }
             } else {
                 rawReader.close();
