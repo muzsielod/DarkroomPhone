@@ -50,6 +50,12 @@ public class Prefs {
         save(sp(c), stock(c), s);
     }
 
+    /** Save edits for the specified film, without depending on whichever profile is selected later. */
+    public static void saveForStock(Context c, FilmStock stock, DevelopSettings s) {
+        if (stock == null || s == null) throw new IllegalArgumentException("Film and settings are required");
+        save(sp(c), stock, s);
+    }
+
     static synchronized void save(SharedPreferences p, FilmStock stock, DevelopSettings s) {
         String prefix = "film." + stock.id + ".";
         boolean saved = p.edit().putInt(prefix + "profileRevision", stock.profileRevision)
