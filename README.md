@@ -5,7 +5,8 @@ An Android Camera2 camera app for Redmi devices that applies a selected Darkroom
 ## Camera workflow
 
 - Camera controls stay in portrait orientation while physical device rotation is tracked independently for correctly oriented captured photos.
-- There is no live camera preview. The large picture area opens the selected gallery/photo app.
+- The capture screen shows the live Camera2 preview with no film-look overlay. The selected film is applied only after the shutter captures the image.
+- The **Gallery** button opens the latest developed photo with an Android app chooser. Choose a gallery app; it opens the photo, and gallery apps that support collection browsing can continue through the device's photos.
 - Choose one of the 30 included film profiles, then open **Adjust** to fine-tune highlight tone, shadow tone, grain, detail, halation, contrast, saturation and highlight roll-off.
 - Adjustments are saved separately for each film. **Reset defaults** restores and saves that film profile's starting values.
 - Select a minimum shutter speed of Auto, 1/30, 1/60, 1/125, 1/250 or 1/500 s. When the selected Camera2 camera advertises manual sensor controls, the app meters with auto exposure, caps the still exposure time at the chosen value, and raises ISO proportionally to compensate. If the required ISO exceeds the sensor's advertised maximum, the app preserves the shutter limit and reports that the ISO limit was reached; the photo may then be darker. Flash can override the minimum-shutter setting. Unsupported cameras remain in Auto exposure.
@@ -23,7 +24,7 @@ For source JPEGs of at least 150 MP, the processing pipeline reduces each dimens
 
 ## Save behavior
 
-1. Capture using the selected mode: Camera2 DNG in Normal, or Xiaomi Camera JPEG in High Res.
+1. Frame the shot in the live camera preview and tap Darkroom Phone's shutter. Normal captures through Camera2; High Res hands off to Xiaomi Camera for a 200 MP JPEG.
 2. Keep the DNG, decoded intermediate and/or imported source temporarily in the app's private cache.
 3. Develop on a background worker. Standard RAW decoding currently produces an 8-bit sRGB intermediate before the film pipeline; a full 16-bit/float RAW-to-film pipeline remains future work.
 4. Save only the developed JPEG to `DCIM/Darkroom Phone`.
