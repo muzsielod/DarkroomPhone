@@ -3,7 +3,7 @@ name: Build Android APK
 on:
   workflow_dispatch:
   push:
-    branches: [ main, feature/raw-dng-capture, feature/hp3-vendor-diagnostics, feature/xiaomi-remosaic-test ]
+    branches: [ main, feature/raw-dng-capture, feature/hp3-vendor-diagnostics, feature/xiaomi-remosaic-test, feature/darkroom-phone ]
 
 jobs:
   build:
@@ -29,6 +29,6 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: RedmiRawInspector-debug
+          name: Darkroom-Phone-debug
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
