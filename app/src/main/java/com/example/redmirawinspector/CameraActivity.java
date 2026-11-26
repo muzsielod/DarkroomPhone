@@ -207,7 +207,7 @@ public class CameraActivity extends Activity {
         LinearLayout leftControls = new LinearLayout(this);
         leftControls.setOrientation(LinearLayout.VERTICAL);
         leftControls.setGravity(Gravity.CENTER);
-        filmButton = makeButton("Film");
+        filmButton = makeButton("Film: " + (selectedFilm == null ? "Neutral" : selectedFilm.name));
         filmButton.setOnClickListener(v -> chooseFilm());
         leftControls.addView(filmButton, new LinearLayout.LayoutParams(-1, -2));
         Button settingsButton = makeButton("Settings");
@@ -647,6 +647,48 @@ lastAutoExposureNs = 0;
         return null;
     }
 
+    private void createCaptureSession() {
+        if (camera == null || jpegReader == null) return;
+        try {
+            List<Surface> outputs = new ArrayList<>();
+            outputs.add(jpegReader.getSurface());
+            if (rawReader != null) outputs.add(rawReader.getSurface());
+            camera.createCaptureSession(outputs, new CameraCaptureSession.StateCallback() {
+                @Override public void onConfigured(CameraCaptureSession configured) {
+                    if (camera == null) {
+                        configured.close();
+                        return;
+                    }
+                    session = configured;
+                    showStatus(rawEnabled ? "Ready • RAW capture" : "Ready • JPEG capture");
+                }
+
+                @Override public void onConfigureFailed(CameraCaptureSession failed) {
+                    failed.close();
+                    if (rawReader != null) {
+                        rawReader.close();
+                        rawReader = null;
+                        rawEnabled = false;
+                        showStatus("RAW session unavailable; retrying JPEG capture…");
+                        createCaptureSession();
+                    } else {
+                        showStatus("Camera capture session configuration failed");
+                    }
+                }
+            }, cameraHandler);
+        } catch (Exception e) {
+            if (rawReader != null) {
+                rawReader.close();
+                rawReader = null;
+                rawEnabled = false;
+                showStatus("RAW session setup failed; retrying JPEG capture…");
+                createCaptureSession();
+            } else {
+                showStatus("Camera session setup failed: " + e.getMessage());
+            }
+        }
+    }
+
     private String importModeLabel() {
         return importMode == IMPORT_MODE_HIGH_RES ? "High Res Mode" : "Normal Mode";
     }
@@ -660,11 +702,11 @@ lastAutoExposureNs = 0;
                     importMode = which == IMPORT_MODE_HIGH_RES ? IMPORT_MODE_HIGH_RES : IMPORT_MODE_NORMAL;
                     getSharedPreferences("camera_controls", MODE_PRIVATE).edit()
                             .putInt("import_mode", importMode).apply();
-                    if (importModeButton != null) importModeButton.setText(importModeLabel());
-                    showStatus(importMode == IMPORT_MODE_NORMAL
-                            ? "Normal mode: import a DNG / RAW file"
-                            : "High Res mode: import a 200 MP JPEG");
                     dialog.dismiss();
+                    showStatus(importMode == IMPORT_MODE_NORMAL
+                            ? "Normal mode selected • choose a DNG / RAW file"
+                            : "High Res mode selected • choose a 200 MP JPEG");
+                    chooseImportPhoto();
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
