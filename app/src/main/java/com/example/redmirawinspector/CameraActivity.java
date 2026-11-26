@@ -734,6 +734,7 @@ public class CameraActivity extends Activity {
                     }
                 }
                 @Override public void onConfigureFailed(CameraCaptureSession failed) {
+                    failed.close();
                     if (rawReader != null) {
                         showStatus("RAW stream configuration rejected; retrying JPEG camera mode…");
                         rawReader.close();
@@ -746,7 +747,15 @@ public class CameraActivity extends Activity {
                 }
             }, cameraHandler);
         } catch (Exception e) {
-            showStatus("Preview setup failed: " + e.getMessage());
+            if (rawReader != null) {
+                showStatus("RAW stream setup failed; retrying JPEG camera mode…");
+                rawReader.close();
+                rawReader = null;
+                rawEnabled = false;
+                createPreviewSession();
+            } else {
+                showStatus("Preview setup failed: " + e.getMessage());
+            }
         }
     }
 
