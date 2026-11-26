@@ -247,6 +247,11 @@ public class CameraActivity extends Activity {
             if (previewView.isAttachedToWindow()) openCamera();
         });
         row.addView(switchCamera, weightedButton());
+
+        Button photosButton = makeButton("Photos");
+        photosButton.setOnClickListener(v ->
+                startActivity(new android.content.Intent(this, GalleryActivity.class)));
+        row.addView(photosButton, weightedButton());
         controls.addView(row);
 
         FrameLayout.LayoutParams controlsParams = new FrameLayout.LayoutParams(
