@@ -3,13 +3,26 @@
  * Licensed under the GNU General Public License version 2 or later. See LICENSE. */
 package org.darkroom;
 
-/**
- * Area resampling helpers used by the strip-based half-pixel-count export path.
- * The output dimensions are scaled by sqrt(1/2), preserving aspect ratio while
- * reducing total pixels by 50% rather than reducing each dimension by 50%.
- */
+/** Strip-based area resampling for reduced-pixel-count JPEG exports. */
 final class PixelResampler {
     private static final double HALF_PIXEL_SCALE = 1.0 / Math.sqrt(2.0);
+    private static final int[] SRGB_TO_LINEAR = new int[256];
+    private static final int[] LINEAR_TO_SRGB = new int[65536];
+
+    static {
+        for (int i = 0; i < 256; i++) {
+            double c = i / 255.0;
+            double linear = c <= 0.04045 ? c / 12.92
+                    : Math.pow((c + 0.055) / 1.055, 2.4);
+            SRGB_TO_LINEAR[i] = (int) Math.round(linear * 65535.0);
+        }
+        for (int i = 0; i < 65536; i++) {
+            double linear = i / 65535.0;
+            double c = linear <= 0.0031308 ? linear * 12.92
+                    : 1.055 * Math.pow(linear, 1.0 / 2.4) - 0.055;
+            LINEAR_TO_SRGB[i] = clamp8((int) Math.round(c * 255.0));
+        }
+    }
 
     private PixelResampler() { }
 
@@ -18,15 +31,24 @@ final class PixelResampler {
         return Math.max(1, (int) Math.round(sourceDimension * HALF_PIXEL_SCALE));
     }
 
-    /**
-     * Area-averages a strip of output rows from a source image. Source pixels outside the
-     * supplied source-row window are never accessed. The horizontal and vertical mappings
-     * use the exact source/output dimension ratios, so odd dimensions and strip boundaries
-     * do not accumulate rounding errors.
-     */
     static void resampleRows(int[] source, int sourceWidth, int sourceHeight, int sourceTop,
             int sourceRowCount, int[] output, int outputWidth, int outputTop, int outputRows,
             int outputHeight) {
+        resampleRowsInternal(source, sourceWidth, sourceHeight, sourceTop, sourceRowCount,
+                output, outputWidth, outputTop, outputRows, outputHeight, false);
+    }
+
+    /** Area-averages sRGB source pixels in linear light to avoid gamma-space darkening. */
+    static void resampleRowsLinear(int[] source, int sourceWidth, int sourceHeight, int sourceTop,
+            int sourceRowCount, int[] output, int outputWidth, int outputTop, int outputRows,
+            int outputHeight) {
+        resampleRowsInternal(source, sourceWidth, sourceHeight, sourceTop, sourceRowCount,
+                output, outputWidth, outputTop, outputRows, outputHeight, true);
+    }
+
+    private static void resampleRowsInternal(int[] source, int sourceWidth, int sourceHeight,
+            int sourceTop, int sourceRowCount, int[] output, int outputWidth, int outputTop,
+            int outputRows, int outputHeight, boolean linearLight) {
         if (source == null || output == null || sourceWidth <= 0 || sourceHeight <= 0
                 || outputWidth <= 0 || outputHeight <= 0 || sourceTop < 0
                 || outputTop < 0 || outputRows < 0 || outputTop + outputRows > outputHeight
@@ -61,21 +83,41 @@ final class PixelResampler {
                         double wx = Math.min(x1, sx + 1.0) - Math.max(x0, sx);
                         double weight = wx * wy;
                         int pixel = source[sourceRow + sx];
-                        red += ((pixel >>> 16) & 255) * weight;
-                        green += ((pixel >>> 8) & 255) * weight;
-                        blue += (pixel & 255) * weight;
+                        int r = (pixel >>> 16) & 255;
+                        int g = (pixel >>> 8) & 255;
+                        int b = pixel & 255;
+                        if (linearLight) {
+                            red += SRGB_TO_LINEAR[r] * weight;
+                            green += SRGB_TO_LINEAR[g] * weight;
+                            blue += SRGB_TO_LINEAR[b] * weight;
+                        } else {
+                            red += r * weight;
+                            green += g * weight;
+                            blue += b * weight;
+                        }
                         total += weight;
                     }
                 }
-                int r = clamp((int) Math.round(red / total));
-                int g = clamp((int) Math.round(green / total));
-                int b = clamp((int) Math.round(blue / total));
+                int r, g, b;
+                if (linearLight) {
+                    r = LINEAR_TO_SRGB[clamp16((int) Math.round(red / total))];
+                    g = LINEAR_TO_SRGB[clamp16((int) Math.round(green / total))];
+                    b = LINEAR_TO_SRGB[clamp16((int) Math.round(blue / total))];
+                } else {
+                    r = clamp8((int) Math.round(red / total));
+                    g = clamp8((int) Math.round(green / total));
+                    b = clamp8((int) Math.round(blue / total));
+                }
                 output[outRow + ox] = 0xff000000 | (r << 16) | (g << 8) | b;
             }
         }
     }
 
-    private static int clamp(int value) {
+    private static int clamp8(int value) {
         return Math.max(0, Math.min(255, value));
+    }
+
+    private static int clamp16(int value) {
+        return Math.max(0, Math.min(65535, value));
     }
 }
