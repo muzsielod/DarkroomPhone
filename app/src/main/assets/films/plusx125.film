@@ -1,0 +1,26 @@
+# Priority 5: conservative stock-family profile refinement; creative approximation, not scan-calibrated.
+artwork=plusx125
+order=26
+profileRevision=3
+# Kodak Plus-X 125 inspired; provisional, not calibrated.
+name=Kodak Plus-X 125
+description=Classic monochrome, smooth midtones and fine grain
+logo=PX
+accent=C4C3B9
+bw=true
+contrast=1.08
+highlightRolloff=26
+black=0.020
+white=1.00
+sat=0
+grain=0.27
+grainSize=1
+halation=0
+
+# Stock-specific panchromatic response and characteristic tonal curve.
+# The values are creative RGB-band approximations, not measured emulsion data.
+bwRed=0.325
+bwGreen=0.560
+bwBlue=0.115
+toneToe=0.011
+toneShoulder=0.26
