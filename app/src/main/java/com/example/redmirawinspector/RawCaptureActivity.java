@@ -148,6 +148,7 @@ public class RawCaptureActivity extends Activity {
             if (rearId == null) { log("No public rear camera was found."); return; }
             log("Camera ID: "+rearId+". Inspecting advertised HP3 modes and Xiaomi metadata…");
             dumpMetadataKeys("CHARACTERISTICS", characteristics.getKeys(), characteristics);
+            dumpAvailableRequestKeys(characteristics);
             StreamConfigurationMap map = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
             Size[] sizes = map == null ? null : map.getOutputSizes(ImageFormat.RAW_SENSOR);
             Size[] highResolutionSizes = map == null ? null : map.getHighResolutionOutputSizes(ImageFormat.RAW_SENSOR);
@@ -228,6 +229,39 @@ public class RawCaptureActivity extends Activity {
         StringBuilder out = new StringBuilder(label + ":");
         for (Size size : sizes) out.append("\\n  ").append(sizeText(size));
         log(out.toString());
+    }
+
+    private void dumpAvailableRequestKeys(CameraCharacteristics c) {
+        StringBuilder out = new StringBuilder("AVAILABLE VENDOR CAPTURE REQUEST KEYS");
+        int found = 0;
+        List<CaptureRequest.Key<?>> requestKeys = c.getAvailableCaptureRequestKeys();
+        if (requestKeys != null) {
+            for (CaptureRequest.Key<?> key : requestKeys) {
+                String name = key.getName();
+                if (!isInterestingKey(name)) continue;
+                out.append("\\n  ").append(name);
+                found++;
+            }
+        }
+        if (found == 0) out.append("\\n  No matching vendor/high-resolution request keys are advertised.");
+        log(out.toString());
+
+        if (Build.VERSION.SDK_INT >= 28) {
+            StringBuilder sessionOut = new StringBuilder("AVAILABLE VENDOR SESSION PARAMETER KEYS");
+            int sessionFound = 0;
+            List<CaptureRequest.Key<?>> sessionKeys = c.getAvailableSessionKeys();
+            if (sessionKeys != null) {
+                for (CaptureRequest.Key<?> key : sessionKeys) {
+                    String name = key.getName();
+                    if (!isInterestingKey(name)) continue;
+                    sessionOut.append("\\n  ").append(name);
+                    sessionFound++;
+                }
+            }
+            if (sessionFound == 0) sessionOut.append("\\n  No matching vendor/high-resolution session keys are advertised.");
+            log(sessionOut.toString());
+        }
+        log("SAFETY: This test only enumerates keys advertised by Camera2. It does not write guessed Xiaomi vendor values or change capture mode.");
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})
