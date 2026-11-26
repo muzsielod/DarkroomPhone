@@ -1,0 +1,206 @@
+package com.example.redmirawinspector;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.ContentValues;
+import android.content.pm.PackageManager;
+import android.graphics.ImageFormat;
+import android.hardware.camera2.*;
+import android.hardware.camera2.params.StreamConfigurationMap;
+import android.media.Image;
+import android.media.ImageReader;
+import android.net.Uri;
+import android.os.*;
+import android.provider.MediaStore;
+import android.util.Size;
+import android.view.ViewGroup;
+import android.widget.*;
+import java.io.OutputStream;
+import java.text.SimpleDateFormat;
+import java.util.*;
+
+public class RawCaptureActivity extends Activity {
+    private static final int CAMERA_PERMISSION = 52;
+    private TextView status;
+    private CameraManager manager;
+    private HandlerThread thread;
+    private Handler handler;
+    private CameraDevice camera;
+    private CameraCaptureSession session;
+    private ImageReader reader;
+    private CameraCharacteristics characteristics;
+    private TotalCaptureResult result;
+    private Image pendingImage;
+    private boolean busy = false;
+
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        manager = (CameraManager)getSystemService(CAMERA_SERVICE);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(24,24,24,24);
+        TextView title = new TextView(this);
+        title.setText("RAW DNG Capture Test");
+        title.setTextSize(22);
+        root.addView(title);
+        status = new TextView(this);
+        status.setText("This test captures the largest standard Camera2 RAW_SENSOR stream advertised by the rear camera. It does not upscale RAW data.");
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(status);
+        root.addView(scroll, new LinearLayout.LayoutParams(-1,0,1));
+        Button capture = new Button(this);
+        capture.setText("Capture largest RAW DNG");
+        capture.setOnClickListener(v -> beginCapture());
+        root.addView(capture);
+        Button close = new Button(this);
+        close.setText("Back to inspector");
+        close.setOnClickListener(v -> finish());
+        root.addView(close);
+        setContentView(root);
+    }
+
+    private String sizeText(Size s) {
+        return s.getWidth()+" x "+s.getHeight()+" ("+
+            String.format(Locale.US,"%.2f MP",s.getWidth()*(double)s.getHeight()/1_000_000.0)+")";
+    }
+
+    private void log(String message) {
+        runOnUiThread(() -> status.append("\n\n"+message));
+    }
+
+    private void beginCapture() {
+        if (busy) return;
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.CAMERA},CAMERA_PERMISSION);
+            return;
+        }
+        try {
+            String rearId = null;
+            for (String id : manager.getCameraIdList()) {
+                CameraCharacteristics c = manager.getCameraCharacteristics(id);
+                Integer facing = c.get(CameraCharacteristics.LENS_FACING);
+                if (facing != null && facing == CameraCharacteristics.LENS_FACING_BACK) {
+                    rearId=id; characteristics=c; break;
+                }
+            }
+            if (rearId == null) { log("No public rear camera was found."); return; }
+            StreamConfigurationMap map = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
+            Size[] sizes = map == null ? null : map.getOutputSizes(ImageFormat.RAW_SENSOR);
+            if (sizes == null || sizes.length == 0) {
+                log("The public Camera2 API advertises no RAW_SENSOR stream. No DNG was created.");
+                return;
+            }
+            Arrays.sort(sizes,(a,b)->Long.compare((long)b.getWidth()*b.getHeight(),(long)a.getWidth()*a.getHeight()));
+            Size selected=sizes[0];
+            busy=true; result=null; pendingImage=null;
+            thread=new HandlerThread("RawDngCapture"); thread.start(); handler=new Handler(thread.getLooper());
+            reader=ImageReader.newInstance(selected.getWidth(),selected.getHeight(),ImageFormat.RAW_SENSOR,2);
+            reader.setOnImageAvailableListener(r -> {
+                Image image=null;
+                try { image=r.acquireNextImage(); }
+                catch(Exception e) { log("RAW image acquisition failed: "+e); finishCapture(); return; }
+                if(image!=null) {
+                    if(pendingImage!=null) pendingImage.close();
+                    pendingImage=image;
+                    writeIfReady();
+                }
+            },handler);
+            log("Requested rear-camera RAW stream: "+sizeText(selected)+". Opening camera…");
+            manager.openCamera(rearId,new CameraDevice.StateCallback() {
+                @Override public void onOpened(CameraDevice opened) {
+                    camera=opened;
+                    try {
+                        opened.createCaptureSession(Collections.singletonList(reader.getSurface()),new CameraCaptureSession.StateCallback() {
+                            @Override public void onConfigured(CameraCaptureSession configured) {
+                                session=configured;
+                                try {
+                                    CaptureRequest.Builder request=camera.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE);
+                                    request.addTarget(reader.getSurface());
+                                    request.set(CaptureRequest.CONTROL_MODE,CaptureRequest.CONTROL_MODE_AUTO);
+                                    request.set(CaptureRequest.CONTROL_AE_MODE,CaptureRequest.CONTROL_AE_MODE_ON);
+                                    configured.capture(request.build(),new CameraCaptureSession.CaptureCallback() {
+                                        @Override public void onCaptureCompleted(CameraCaptureSession s,CaptureRequest q,TotalCaptureResult metadata) {
+                                            result=metadata;
+                                            log("Capture metadata received; waiting for RAW pixels…");
+                                            writeIfReady();
+                                        }
+                                        @Override public void onCaptureFailed(CameraCaptureSession s,CaptureRequest q,CaptureFailure failure) {
+                                            log("Capture failed. Camera2 reason code: "+failure.getReason());
+                                            finishCapture();
+                                        }
+                                    },handler);
+                                } catch(Exception e) { log("Could not submit RAW request: "+e); finishCapture(); }
+                            }
+                            @Override public void onConfigureFailed(CameraCaptureSession failed) {
+                                log("Camera HAL rejected the RAW capture session configuration for "+sizeText(selected)+".");
+                                finishCapture();
+                            }
+                        },handler);
+                    } catch(Exception e) { log("Could not configure RAW session: "+e); finishCapture(); }
+                }
+                @Override public void onDisconnected(CameraDevice disconnected) {
+                    log("Camera disconnected."); disconnected.close(); finishCapture();
+                }
+                @Override public void onError(CameraDevice failed,int error) {
+                    log("Camera open error code: "+error); failed.close(); finishCapture();
+                }
+            },handler);
+        } catch(Exception e) {
+            log("RAW capture could not start: "+e.getClass().getSimpleName()+": "+e.getMessage());
+            finishCapture();
+        }
+    }
+
+    private void writeIfReady() {
+        if(pendingImage==null || result==null) return;
+        Image image=pendingImage; pendingImage=null;
+        try {
+            String name="Redmi_RAW_"+new SimpleDateFormat("yyyyMMdd_HHmmss",Locale.US).format(new Date())+".dng";
+            ContentValues values=new ContentValues();
+            values.put(MediaStore.Images.Media.DISPLAY_NAME,name);
+            values.put(MediaStore.Images.Media.MIME_TYPE,"image/x-adobe-dng");
+            if(Build.VERSION.SDK_INT>=29) values.put(MediaStore.Images.Media.RELATIVE_PATH,"Pictures/RedmiRawInspector");
+            Uri uri=getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,values);
+            if(uri==null) throw new Exception("MediaStore could not create the DNG destination.");
+            try(OutputStream stream=getContentResolver().openOutputStream(uri)) {
+                if(stream==null) throw new Exception("Could not open DNG output stream.");
+                DngCreator dng=new DngCreator(characteristics,result);
+                try { dng.writeImage(stream,image); } finally { dng.close(); }
+            }
+            log("DNG SAVED successfully: "+name+
+                "\nActual RAW image dimensions: "+image.getWidth()+" x "+image.getHeight()+
+                " ("+String.format(Locale.US,"%.2f MP",image.getWidth()*(double)image.getHeight()/1_000_000.0)+")"+
+                "\nFolder: Pictures/RedmiRawInspector"+
+                "\nThis is the pixel size of the captured RAW_SENSOR image, not an upscaled estimate.");
+        } catch(Exception e) {
+            log("DNG creation failed: "+e.getClass().getSimpleName()+": "+e.getMessage());
+        } finally {
+            image.close();
+            finishCapture();
+        }
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode,String[] permissions,int[] grants) {
+        super.onRequestPermissionsResult(requestCode,permissions,grants);
+        if(requestCode==CAMERA_PERMISSION) {
+            if(grants.length>0 && grants[0]==PackageManager.PERMISSION_GRANTED) beginCapture();
+            else log("Camera permission was denied.");
+        }
+    }
+
+    private void finishCapture() {
+        runOnUiThread(() -> {
+            busy=false;
+            try { if(pendingImage!=null) { pendingImage.close(); pendingImage=null; } } catch(Exception ignored) {}
+            try { if(session!=null) { session.close(); session=null; } } catch(Exception ignored) {}
+            try { if(camera!=null) { camera.close(); camera=null; } } catch(Exception ignored) {}
+            try { if(reader!=null) { reader.close(); reader=null; } } catch(Exception ignored) {}
+            try { if(thread!=null) { thread.quitSafely(); thread=null; } } catch(Exception ignored) {}
+        });
+    }
+
+    @Override protected void onDestroy() {
+        finishCapture();
+        super.onDestroy();
+    }
+}
