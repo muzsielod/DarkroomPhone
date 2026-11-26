@@ -292,22 +292,24 @@ public class CameraActivity extends Activity {
             galleryButton.setContentDescription("No photos yet");
             return;
         }
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        try (InputStream boundsInput = getContentResolver().openInputStream(photoUri)) {
+            if (boundsInput == null) throw new IOException("Photo cannot be opened");
+            BitmapFactory.decodeStream(boundsInput, null, bounds);
+        }
+        int sample = 1;
+        while (bounds.outWidth / (sample * 2) >= 160 || bounds.outHeight / (sample * 2) >= 120) {
+            sample *= 2;
+        }
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inSampleSize = sample;
+        Bitmap bitmap;
         try (InputStream input = getContentResolver().openInputStream(photoUri)) {
             if (input == null) throw new IOException("Photo cannot be opened");
-            BitmapFactory.Options bounds = new BitmapFactory.Options();
-            bounds.inJustDecodeBounds = true;
-            // Decode dimensions from a separate stream because bounds decoding consumes its input.
-            try (InputStream boundsInput = getContentResolver().openInputStream(photoUri)) {
-                BitmapFactory.decodeStream(boundsInput, null, bounds);
-            }
-            int sample = 1;
-            while (bounds.outWidth / (sample * 2) >= 160 || bounds.outHeight / (sample * 2) >= 120) {
-                sample *= 2;
-            }
-            BitmapFactory.Options options = new BitmapFactory.Options();
-            options.inSampleSize = sample;
-            Bitmap bitmap = BitmapFactory.decodeStream(input, null, options);
-            if (bitmap == null) throw new IOException("Photo thumbnail could not be decoded");
+            bitmap = BitmapFactory.decodeStream(input, null, options);
+        }
+        if (bitmap == null) throw new IOException("Photo thumbnail could not be decoded");
             BitmapDrawable drawable = new BitmapDrawable(getResources(), bitmap);
             int width = (int) (64 * getResources().getDisplayMetrics().density);
             int height = (int) (48 * getResources().getDisplayMetrics().density);
