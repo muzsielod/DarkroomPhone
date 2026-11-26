@@ -16,6 +16,7 @@ import android.util.Size;
 import android.view.ViewGroup;
 import android.widget.*;
 import java.io.OutputStream;
+import java.lang.reflect.Array;
 import java.text.SimpleDateFormat;
 import java.util.*;
 
@@ -84,8 +85,13 @@ public class RawCaptureActivity extends Activity {
                 }
             }
             if (rearId == null) { log("No public rear camera was found."); return; }
+            log("Camera ID: "+rearId+". Inspecting advertised HP3 modes and Xiaomi metadata…");
+            dumpMetadataKeys("CHARACTERISTICS", characteristics.getKeys(), characteristics);
             StreamConfigurationMap map = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
             Size[] sizes = map == null ? null : map.getOutputSizes(ImageFormat.RAW_SENSOR);
+            Size[] highResolutionSizes = map == null ? null : map.getHighResolutionOutputSizes(ImageFormat.RAW_SENSOR);
+            logSizes("STANDARD RAW_SENSOR outputs", sizes);
+            logSizes("HIGH-RESOLUTION RAW_SENSOR outputs", highResolutionSizes);
             if (sizes == null || sizes.length == 0) {
                 log("The public Camera2 API advertises no RAW_SENSOR stream. No DNG was created.");
                 return;
@@ -121,6 +127,7 @@ public class RawCaptureActivity extends Activity {
                                     configured.capture(request.build(),new CameraCaptureSession.CaptureCallback() {
                                         @Override public void onCaptureCompleted(CameraCaptureSession s,CaptureRequest q,TotalCaptureResult metadata) {
                                             result=metadata;
+                                            dumpMetadataKeys("CAPTURE RESULT", metadata.getKeys(), metadata);
                                             log("Capture metadata received; waiting for RAW pixels…");
                                             writeIfReady();
                                         }
@@ -149,6 +156,52 @@ public class RawCaptureActivity extends Activity {
             log("RAW capture could not start: "+e.getClass().getSimpleName()+": "+e.getMessage());
             finishCapture();
         }
+    }
+
+
+    private void logSizes(String label, Size[] sizes) {
+        if (sizes == null || sizes.length == 0) {
+            log(label + ": none advertised");
+            return;
+        }
+        StringBuilder out = new StringBuilder(label + ":");
+        for (Size size : sizes) out.append("\\n  ").append(sizeText(size));
+        log(out.toString());
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private void dumpMetadataKeys(String label, List<? extends CameraMetadata.Key<?>> keys, CameraMetadata metadata) {
+        StringBuilder out = new StringBuilder(label + " — Xiaomi / high-resolution related keys:");
+        int found = 0;
+        for (CameraMetadata.Key<?> key : keys) {
+            String name = key.getName();
+            String lower = name.toLowerCase(Locale.ROOT);
+            if (!(lower.contains("xiaomi") || lower.contains("ultra") ||
+                  lower.contains("raw") || lower.contains("remosaic") ||
+                  lower.contains("superresolution") || lower.contains("super_resolution") ||
+                  lower.contains("pixelarray") || lower.contains("availablecapabilities") ||
+                  lower.contains("scaler"))) continue;
+            Object value = metadata.get((CameraMetadata.Key) key);
+            out.append("\\n  ").append(name).append(" = ").append(formatValue(value));
+            found++;
+        }
+        if (found == 0) out.append("\\n  No matching keys are exposed through the public Camera2 metadata list.");
+        log(out.toString());
+    }
+
+    private String formatValue(Object value) {
+        if (value == null) return "null";
+        Class<?> type = value.getClass();
+        if (!type.isArray()) return String.valueOf(value);
+        int length = Array.getLength(value);
+        StringBuilder out = new StringBuilder("[");
+        int limit = Math.min(length, 32);
+        for (int i = 0; i < limit; i++) {
+            if (i > 0) out.append(", ");
+            out.append(String.valueOf(Array.get(value, i)));
+        }
+        if (length > limit) out.append(", … ").append(length - limit).append(" more");
+        return out.append("] (length=").append(length).append(")").toString();
     }
 
     private void writeIfReady() {
