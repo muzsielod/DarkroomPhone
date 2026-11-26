@@ -940,6 +940,147 @@ public class CameraActivity extends Activity {
         }
     }
 
+    private void onRawImageAvailable(ImageReader reader) {
+        Image image = null;
+        try {
+            image = reader.acquireNextImage();
+            if (image == null) {
+                captureJpegFallback("No RAW image was returned");
+                return;
+            }
+            synchronized (rawCaptureLock) {
+                if (!captureBusy.get() || rawDevelopmentStarted) {
+                    image.close();
+                    return;
+                }
+                if (pendingRawImage != null) pendingRawImage.close();
+                pendingRawImage = image;
+                image = null;
+            }
+            tryStartRawDevelopment();
+        } catch (Exception e) {
+            captureJpegFallback("RAW image acquisition failed: " + e.getMessage());
+        } finally {
+            if (image != null) image.close();
+        }
+    }
+
+    private void tryStartRawDevelopment() {
+        Image image;
+        TotalCaptureResult result;
+        synchronized (rawCaptureLock) {
+            if (rawDevelopmentStarted || pendingRawImage == null || pendingRawResult == null) return;
+            rawDevelopmentStarted = true;
+            image = pendingRawImage;
+            result = pendingRawResult;
+            pendingRawImage = null;
+            pendingRawResult = null;
+        }
+        enqueueRawFilmDevelopment(image, result, characteristics);
+    }
+
+    private void captureJpegFallback(String reason) {
+        if (!rawFallbackStarted.compareAndSet(false, true)) return;
+        Image stale = null;
+        synchronized (rawCaptureLock) {
+            rawDevelopmentStarted = true;
+            stale = pendingRawImage;
+            pendingRawImage = null;
+            pendingRawResult = null;
+        }
+        if (stale != null) stale.close();
+        showStatus(reason + " — capturing JPEG fallback…");
+        if (camera == null || session == null || jpegReader == null) {
+            finishCapture("RAW failed and JPEG fallback is unavailable");
+            return;
+        }
+        try {
+            CaptureRequest.Builder fallback = camera.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE);
+            fallback.addTarget(jpegReader.getSurface());
+            fallback.set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO);
+            fallback.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
+            fallback.set(CaptureRequest.JPEG_ORIENTATION, jpegOrientation());
+            if (flashEnabled && !frontCamera) {
+                fallback.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON_ALWAYS_FLASH);
+            } else if (minShutterDenominator > 0 && manualSensorSupported) {
+                if (!applyMinimumShutter(fallback)) {
+                    finishCapture("RAW failed; JPEG fallback could not use the selected minimum shutter");
+                    return;
+                }
+            } else {
+                fallback.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON);
+            }
+            session.capture(fallback.build(), new CameraCaptureSession.CaptureCallback() {
+                @Override public void onCaptureFailed(CameraCaptureSession s, CaptureRequest request,
+                        android.hardware.camera2.CaptureFailure failure) {
+                    finishCapture("RAW and JPEG fallback captures failed");
+                }
+            }, cameraHandler);
+        } catch (Exception e) {
+            finishCapture("RAW failed; JPEG fallback failed: " + e.getMessage());
+        }
+    }
+
+    private void enqueueRawFilmDevelopment(Image rawImage, TotalCaptureResult result,
+            CameraCharacteristics captureCharacteristics) {
+        final FilmStock film = selectedFilm == null
+                ? new FilmStock("neutral", "Neutral", "No film look") : selectedFilm;
+        final DevelopSettings settings = Prefs.settings(getApplicationContext(), film);
+        final String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
+        showStatus("Writing DNG and developing " + film.name + "…");
+        try {
+            processingExecutor.execute(() -> {
+                File dngTemp = null;
+                File decodedJpeg = null;
+                File developedTemp = null;
+                try {
+                    dngTemp = File.createTempFile("darkroom-raw-", ".dng", getCacheDir());
+                    try (FileOutputStream output = new FileOutputStream(dngTemp)) {
+                        DngCreator creator = new DngCreator(captureCharacteristics, result);
+                        try { creator.writeImage(output, rawImage); }
+                        finally { creator.close(); }
+                        output.flush();
+                    } finally {
+                        rawImage.close();
+                    }
+
+                    decodedJpeg = File.createTempFile("darkroom-libraw-", ".jpg", getCacheDir());
+                    showStatus("Demosaicing RAW with LibRaw…");
+                    RawDngDecoder.decodeToJpeg(dngTemp, decodedJpeg);
+
+                    developedTemp = File.createTempFile("darkroom-developed-", ".jpg", getCacheDir());
+                    File scratch = new File(getCacheDir(), "darkroom-work");
+                    Pipeline.process(getApplicationContext(), decodedJpeg, developedTemp, scratch,
+                            film, settings, new Pipeline.Progress() {
+                        private int lastPercent = -1;
+                        @Override public void onStage(String stage, int percent) {
+                            if (percent == lastPercent) return;
+                            lastPercent = percent;
+                            showStatus(film.name + "  •  " + stage + " " + percent + "%");
+                        }
+                        @Override public boolean isCancelled() { return false; }
+                    }, true, false);
+
+                    publishDevelopedPhoto(developedTemp, stamp, film);
+                    String captureNote = flashOverrodeMinShutter
+                            ? "  •  flash may override min shutter"
+                            : manualShutterIsoCapped ? "  •  ISO limit reached" : "";
+                    finishCapture("Saved RAW-developed photo  •  " + film.name + captureNote);
+                } catch (Exception | LinkageError | OutOfMemoryError e) {
+                    captureJpegFallback("RAW development failed: " + e.getMessage());
+                } finally {
+                    try { rawImage.close(); } catch (Exception ignored) { }
+                    if (dngTemp != null && dngTemp.exists()) dngTemp.delete();
+                    if (decodedJpeg != null && decodedJpeg.exists()) decodedJpeg.delete();
+                    if (developedTemp != null && developedTemp.exists()) developedTemp.delete();
+                }
+            });
+        } catch (RuntimeException e) {
+            rawImage.close();
+            captureJpegFallback("Could not start RAW development: " + e.getMessage());
+        }
+    }
+
     private boolean applyMinimumShutter(CaptureRequest.Builder request) {
         long autoExposure = lastAutoExposureNs;
         int autoIso = lastAutoSensitivity;
