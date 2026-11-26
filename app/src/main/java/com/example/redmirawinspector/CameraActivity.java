@@ -166,9 +166,15 @@ public class CameraActivity extends Activity {
                 else if (orientation < 225) rounded = 180;
                 else rounded = 270;
                 deviceOrientation = rounded;
-                if (pictureArea != null) pictureArea.setPreviewLandscape(rounded == 90 || rounded == 270);
-                if (previewView != null && previewView.isAvailable()) {
-                    configurePreviewTransform(previewView.getWidth(), previewView.getHeight());
+                boolean landscape = rounded == 90 || rounded == 270;
+                if (pictureArea != null) pictureArea.setPreviewLandscape(landscape);
+                if (previewView != null) {
+                    // The activity remains portrait-locked so controls stay put.
+                    // Rotate only the preview surface and swap its measured bounds.
+                    previewView.setRotation(!landscape ? 0f : (rounded == 90 ? 90f : 270f));
+                    if (previewView.isAvailable()) {
+                        configurePreviewTransform(previewView.getWidth(), previewView.getHeight());
+                    }
                 }
             }
         };
@@ -733,17 +739,22 @@ lastAutoExposureNs = 0;
     }
 
     private Size choosePreviewSize(Size[] sizes, Size photoSize) {
-        if (sizes == null || sizes.length == 0) return new Size(1280, 960);
-        double targetRatio = photoSize.getWidth() / (double) photoSize.getHeight();
+        if (sizes == null || sizes.length == 0) return new Size(1920, 1440);
+        double targetRatio = Math.max(photoSize.getWidth(), photoSize.getHeight())
+                / (double) Math.min(photoSize.getWidth(), photoSize.getHeight());
         Size best = sizes[0];
         double bestScore = Double.MAX_VALUE;
+        // A 1080p-class preview is sufficient for this display. Prefer the
+        // highest-resolution stream up to this limit, not the smallest stream.
+        final double preferredArea = 1920.0 * 1440.0;
         for (Size size : sizes) {
             double ratio = Math.max(size.getWidth(), size.getHeight())
                     / (double) Math.min(size.getWidth(), size.getHeight());
             double ratioError = Math.abs(ratio - targetRatio);
             long area = (long) size.getWidth() * size.getHeight();
-            double sizePenalty = area > 1920L * 1440L ? 0.15 : 0.0;
-            double score = ratioError * 10.0 + sizePenalty + area / 1.0e12;
+            double resolutionReward = Math.min(area, (long) preferredArea) / preferredArea;
+            double oversizePenalty = area > preferredArea ? 0.05 : 0.0;
+            double score = ratioError * 10.0 - resolutionReward + oversizePenalty;
             if (score < bestScore) { best = size; bestScore = score; }
         }
         return best;
@@ -1429,14 +1440,24 @@ if (rawReader != null) {
             int width = MeasureSpec.getSize(widthMeasureSpec);
             int height = MeasureSpec.getSize(heightMeasureSpec);
             setMeasuredDimension(width, height);
-            // Keep the app's portrait layout; only the image viewport changes shape.
-            float targetRatio = previewLandscape ? 4f / 3f : 3f / 4f;
-            int childWidth = width;
-            int childHeight = height;
-            if (height > 0 && width / (float) height > targetRatio) {
-                childWidth = Math.round(height * targetRatio);
-            } else if (width > 0) {
-                childHeight = Math.round(width / targetRatio);
+
+            // In landscape, measure the TextureView with swapped dimensions and
+            // rotate it around the centre. Its visual bounds then fill this
+            // portrait-locked container while the controls remain stationary.
+            int childWidth;
+            int childHeight;
+            if (previewLandscape) {
+                childWidth = height;
+                childHeight = width;
+            } else {
+                float targetRatio = 3f / 4f;
+                childWidth = width;
+                childHeight = height;
+                if (height > 0 && width / (float) height > targetRatio) {
+                    childWidth = Math.round(height * targetRatio);
+                } else if (width > 0) {
+                    childHeight = Math.round(width / targetRatio);
+                }
             }
             int childWidthSpec = MeasureSpec.makeMeasureSpec(childWidth, MeasureSpec.EXACTLY);
             int childHeightSpec = MeasureSpec.makeMeasureSpec(childHeight, MeasureSpec.EXACTLY);
