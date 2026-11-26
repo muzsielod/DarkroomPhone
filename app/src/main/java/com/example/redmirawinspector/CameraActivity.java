@@ -114,6 +114,8 @@ public class CameraActivity extends Activity {
     private int maxSensitivity = 800;
     private long maxFrameDurationNs = 0;
     private volatile int minShutterDenominator = 0;
+    private volatile boolean manualShutterIsoCapped = false;
+    private volatile boolean flashOverrodeMinShutter = false;
 
     private final AtomicBoolean captureBusy = new AtomicBoolean(false);
     private final AtomicBoolean previewFrameBusy = new AtomicBoolean(false);
@@ -186,6 +188,17 @@ public class CameraActivity extends Activity {
         previewView.setScaleType(ImageView.ScaleType.CENTER_CROP);
         previewView.setBackgroundColor(0xff080808);
         root.addView(previewView, new FrameLayout.LayoutParams(-1, -1));
+
+        TextView previewBadge = new TextView(this);
+        previewBadge.setText("LIVE FILM PREVIEW  •  APPROXIMATE");
+        previewBadge.setTextColor(0xffffffff);
+        previewBadge.setTextSize(10);
+        previewBadge.setPadding(12, 6, 12, 6);
+        previewBadge.setBackgroundColor(0x77000000);
+        FrameLayout.LayoutParams badgeParams = new FrameLayout.LayoutParams(
+                -2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        badgeParams.topMargin = (int) (18 * getResources().getDisplayMetrics().density);
+        root.addView(previewBadge, badgeParams);
 
         LinearLayout controls = new LinearLayout(this);
         controls.setOrientation(LinearLayout.VERTICAL);
@@ -822,6 +835,8 @@ public class CameraActivity extends Activity {
             return;
         }
         if (!captureBusy.compareAndSet(false, true)) return;
+        manualShutterIsoCapped = false;
+        flashOverrodeMinShutter = false;
         refreshShutterState();
         try {
             CaptureRequest.Builder still = camera.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE);
@@ -832,6 +847,7 @@ public class CameraActivity extends Activity {
             still.set(CaptureRequest.JPEG_ORIENTATION, jpegOrientation());
 
             if (flashEnabled && !frontCamera) {
+                flashOverrodeMinShutter = minShutterDenominator > 0;
                 still.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON_ALWAYS_FLASH);
             } else if (minShutterDenominator > 0 && manualSensorSupported) {
                 if (!applyMinimumShutter(still)) {
@@ -885,6 +901,7 @@ public class CameraActivity extends Activity {
         if (exposureNs > exposureCeilingNs) return false;
 
         double targetIso = autoIso * (autoExposure / (double) exposureNs);
+        manualShutterIsoCapped = targetIso > maxSensitivity;
         int iso = (int) Math.ceil(targetIso);
         iso = Math.max(minSensitivity, Math.min(maxSensitivity, iso));
 
@@ -937,7 +954,10 @@ public class CameraActivity extends Activity {
                     }, true, false);
 
                     publishDevelopedPhoto(developedTemp, stamp, film);
-                    finishCapture("Saved developed photo  •  " + film.name);
+                    String captureNote = flashOverrodeMinShutter
+                            ? "  •  flash may override min shutter"
+                            : manualShutterIsoCapped ? "  •  ISO limit reached" : "";
+                    finishCapture("Saved developed photo  •  " + film.name + captureNote);
                 } catch (Exception e) {
                     finishCapture("Development failed — photo not saved: " + e.getMessage());
                 } finally {
