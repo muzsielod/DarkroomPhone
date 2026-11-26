@@ -194,7 +194,7 @@ public class RawCaptureActivity extends Activity {
             }
             if (rearId == null) { log("No public rear camera was found."); return; }
             log("Camera ID: "+rearId+". Inspecting advertised HP3 modes and Xiaomi metadata…");
-            final CaptureRequest.Key<Byte> idealRawKey = idealRawTest ? findIdealRawRequestKey(characteristics) : null;
+            final CaptureRequest.Key<byte[]> idealRawKey = idealRawTest ? findIdealRawRequestKey(characteristics) : null;
             if (idealRawTest) {
                 boolean rawCbAdvertised = isRequestKeyAdvertised(characteristics, RAW_CB_SOURCE_KEY_NAME);
                 recordExperiment("RawCbSourceType key: " + (rawCbAdvertised ? "advertised" : "not advertised") + ".");
@@ -207,8 +207,8 @@ public class RawCaptureActivity extends Activity {
             }
             if (idealRawTest) {
                 recordExperiment("EnableIdealRAW key: found in advertised capture-request keys.");
-                recordExperiment("Requested value: byte 1.");
-                log("EXPERIMENT: EnableIdealRAW = 1 (byte). This is an opt-in test; baseline capture remains unchanged.");
+                recordExperiment("Requested value: byte[1] = {1}.");
+                log("EXPERIMENT: EnableIdealRAW = byte[1] {1}. This is an opt-in test; baseline capture remains unchanged.");
             }
             dumpMetadataKeys("CHARACTERISTICS", characteristics.getKeys(), characteristics);
             dumpAvailableRequestKeys(characteristics);
@@ -251,7 +251,7 @@ public class RawCaptureActivity extends Activity {
                                     request.set(CaptureRequest.CONTROL_MODE,CaptureRequest.CONTROL_MODE_AUTO);
                                     request.set(CaptureRequest.CONTROL_AE_MODE,CaptureRequest.CONTROL_AE_MODE_ON);
                                     if (idealRawTest) {
-                                        request.set(idealRawKey, (byte) 1);
+                                        request.set(idealRawKey, new byte[]{(byte) 1});
                                         recordExperiment("Capture request: EnableIdealRAW=1 set without a Java exception.");
                                     }
                                     configured.capture(request.build(),new CameraCaptureSession.CaptureCallback() {
@@ -279,7 +279,7 @@ public class RawCaptureActivity extends Activity {
                         if (idealRawTest && Build.VERSION.SDK_INT >= 28) {
                             try {
                                 CaptureRequest.Builder sessionParameters = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
-                                sessionParameters.set(idealRawKey, (byte) 1);
+                                sessionParameters.set(idealRawKey, new byte[]{(byte) 1});
                                 SessionConfiguration config = new SessionConfiguration(
                                     SessionConfiguration.SESSION_REGULAR,
                                     Collections.singletonList(new OutputConfiguration(reader.getSurface())),
@@ -334,12 +334,12 @@ public class RawCaptureActivity extends Activity {
     }
 
     @SuppressWarnings("unchecked")
-    private CaptureRequest.Key<Byte> findIdealRawRequestKey(CameraCharacteristics c) {
+    private CaptureRequest.Key<byte[]> findIdealRawRequestKey(CameraCharacteristics c) {
         List<CaptureRequest.Key<?>> keys = c.getAvailableCaptureRequestKeys();
         if (keys == null) return null;
         for (CaptureRequest.Key<?> key : keys) {
             if (IDEAL_RAW_KEY_NAME.equals(key.getName())) {
-                return (CaptureRequest.Key<Byte>) key;
+                return (CaptureRequest.Key<byte[]>) key;
             }
         }
         return null;
