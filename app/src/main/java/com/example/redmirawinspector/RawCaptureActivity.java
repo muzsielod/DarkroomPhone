@@ -3,6 +3,8 @@ package com.example.redmirawinspector;
 import android.Manifest;
 import android.app.Activity;
 import android.content.ContentValues;
+import android.content.ClipboardManager;
+import android.content.ClipData;
 import android.content.pm.PackageManager;
 import android.graphics.ImageFormat;
 import android.hardware.camera2.*;
@@ -53,6 +55,10 @@ public class RawCaptureActivity extends Activity {
         capture.setText("Capture largest RAW DNG");
         capture.setOnClickListener(v -> beginCapture());
         root.addView(capture);
+        Button copy = new Button(this);
+        copy.setText("Copy diagnostics");
+        copy.setOnClickListener(v -> copyDiagnostics());
+        root.addView(copy);
         Button close = new Button(this);
         close.setText("Back to inspector");
         close.setOnClickListener(v -> finish());
@@ -67,6 +73,17 @@ public class RawCaptureActivity extends Activity {
 
     private void log(String message) {
         runOnUiThread(() -> status.append("\n\n"+message));
+    }
+
+    private void copyDiagnostics() {
+        String diagnostics = status.getText().toString();
+        ClipboardManager clipboard = (ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+        if (clipboard == null) {
+            Toast.makeText(this, "Clipboard service unavailable.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        clipboard.setPrimaryClip(ClipData.newPlainText("RedmiRawInspector diagnostics", diagnostics));
+        Toast.makeText(this, "Diagnostics copied. Paste them into this chat.", Toast.LENGTH_LONG).show();
     }
 
     private void beginCapture() {
