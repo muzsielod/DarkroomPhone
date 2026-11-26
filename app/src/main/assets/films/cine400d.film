@@ -1,0 +1,44 @@
+# Priority 5: conservative stock-family profile refinement; creative approximation, not scan-calibrated.
+artwork=cine400d
+order=10
+profileRevision=5
+# CineStill 400D inspired; provisional, not calibrated.
+name=CineStill 400D
+description=Daylight colour, soft highlights and glow
+logo=4D
+accent=E7B75B
+contrast=0.97
+highlightRolloff=32
+black=0.025
+white=0.99
+sat=0.99
+gammaR=0.985
+gammaG=1.00
+gammaB=1.010
+shadowB=0.008
+highR=0.010
+highG=0.004
+highB=-0.004
+grain=0.32
+grainSize=1
+halation=0.42
+halationRadius=0.040
+halationR=1.0
+halationG=0.3
+halationB=0.1
+halationThreshold=0.71
+halationSoftness=0.20
+halationBloom=0.32
+mixRG=0.02
+satHigh=-0.15
+grainColor=0.35
+toneToe=0.032
+toneShoulder=0.400
+# Film-specific hue response: small local adjustments, not a global saturation shift.
+hueSatRed=0.010
+hueSatOrange=0.030
+hueSatYellow=0.020
+hueSatGreen=-0.020
+hueSatCyan=0.010
+hueSatBlue=0.010
+hueShiftOrange=1.000
