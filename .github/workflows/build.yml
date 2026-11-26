@@ -27,6 +27,8 @@ jobs:
 
       - name: Set up Android SDK and NDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
 
       - name: Install pinned Android NDK
         run: sdkmanager --install "ndk;29.0.13846066"
