@@ -102,6 +102,7 @@ public class CameraActivity extends Activity {
     private boolean rawDevelopmentStarted = false;
     private volatile boolean rawEnabled = false;
     private final AtomicBoolean rawFallbackStarted = new AtomicBoolean(false);
+    private volatile String captureFallbackNote = "";
     private String cameraId;
     private CameraCharacteristics characteristics;
     private Size previewSize;
@@ -879,6 +880,7 @@ public class CameraActivity extends Activity {
             CaptureRequest.Builder still = camera.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE);
             final boolean useRaw = rawEnabled && !frontCamera && rawReader != null;
             rawFallbackStarted.set(false);
+            captureFallbackNote = "";
             synchronized (rawCaptureLock) {
                 rawDevelopmentStarted = false;
                 pendingRawResult = null;
@@ -940,7 +942,7 @@ public class CameraActivity extends Activity {
                     else finishCapture("Camera capture failed");
                 }
             }, cameraHandler);
-            showStatus("Capturing…");
+            showStatus(useRaw ? "Capturing RAW…" : "Capturing JPEG…");
         } catch (CameraAccessException | IllegalArgumentException e) {
             if (rawEnabled && !frontCamera) captureJpegFallback("RAW capture request failed: " + e.getMessage());
             else finishCapture("Capture failed: " + e.getMessage());
@@ -996,6 +998,7 @@ public class CameraActivity extends Activity {
             pendingRawResult = null;
         }
         if (stale != null) stale.close();
+        captureFallbackNote = "  •  JPEG fallback used";
         showStatus(reason + " — capturing JPEG fallback…");
         if (camera == null || session == null || jpegReader == null) {
             finishCapture("RAW failed and JPEG fallback is unavailable");
@@ -1161,7 +1164,7 @@ public class CameraActivity extends Activity {
                     String captureNote = flashOverrodeMinShutter
                             ? "  •  flash may override min shutter"
                             : manualShutterIsoCapped ? "  •  ISO limit reached" : "";
-                    finishCapture("Saved developed photo  •  " + film.name + captureNote);
+                    finishCapture("Saved developed photo  •  " + film.name + captureNote + captureFallbackNote);
                 } catch (Exception e) {
                     finishCapture("Development failed — photo not saved: " + e.getMessage());
                 } finally {
