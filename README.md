@@ -41,4 +41,4 @@ Pushes to `feature/darkroom-phone` build a debug APK through GitHub Actions. The
 
 ## Licensing
 
-The integrated Darkroom film-processing source and film profiles are distributed under GNU GPL version 2 or later. See [LICENSE](LICENSE). LibRaw is dual-licensed; this build uses its LGPL-2.1 option. The license and copyright notices are included in app assets, and the Android port source is pinned and documented in [third_party/LibRaw/README.md](third_party/LibRaw/README.md).
+The integrated Darkroom film-processing source and film profiles are distributed under GNU GPL version 2 or later. See [LICENSE](LICENSE). LibRaw is dual-licensed; this build uses its LGPL-2.1 option. Its Android port statically links the Independent JPEG Group's JPEG software; this software is based in part on the work of the Independent JPEG Group. LibRaw, IJG and copyright/license notices are included in app assets, and the Android port source is pinned and documented in [third_party/LibRaw/README.md](third_party/LibRaw/README.md).
