@@ -1,24 +1,29 @@
 # Darkroom Phone
 
-An Android Camera2 camera app that develops each captured JPEG with a selected Darkroom film profile before saving it.
+An Android Camera2 camera app for Redmi devices that applies a selected Darkroom film look to every captured JPEG before saving it.
 
-## Capture flow
+## Camera workflow
 
-1. Capture a JPEG using the camera interface.
-2. Keep the unprocessed JPEG temporarily in the app's private cache.
-3. Run the Darkroom film pipeline on a dedicated background thread at the source JPEG's full dimensions.
-4. Save the developed JPEG to `DCIM/Darkroom Phone`.
-5. Delete the temporary source and intermediate developed file.
+- Camera controls stay in portrait orientation while physical device rotation is tracked independently for correctly oriented captured photos.
+- The live preview is a low-resolution YUV stream processed with the same Darkroom film-look engine used for final development. It is an approximation of the final image, not a pixel-identical proof; full-resolution processing and JPEG encoding can differ slightly.
+- Choose one of the 30 included film profiles, then open **Adjust** to fine-tune highlight tone, shadow tone, grain, detail, halation, contrast, saturation and highlight roll-off.
+- Adjustments are saved separately for each film. **Reset defaults** restores and saves that film profile's starting values.
+- Select a minimum shutter speed of Auto, 1/30, 1/60, 1/125, 1/250 or 1/500 s. When the selected Camera2 camera advertises manual sensor controls, the app meters with auto exposure, caps the still exposure time at the chosen value, and raises ISO proportionally to compensate. If the required ISO exceeds the sensor's advertised maximum, the app preserves the shutter limit and reports that the ISO limit was reached; the photo may then be darker. Flash can override the minimum-shutter setting. Unsupported cameras remain in Auto exposure and show that the feature is unavailable.
+- The shutter control is disabled during development so that captures are processed one at a time.
 
-The gallery therefore receives the developed image only. A processing or save failure does not publish the unprocessed capture.
+## Save behavior
 
-## Film profiles
+1. Capture a JPEG.
+2. Hold the original temporarily in the app's private cache.
+3. Develop it at its original capture dimensions on a background worker.
+4. Save only the developed JPEG to `DCIM/Darkroom Phone`.
+5. Delete the temporary original and intermediate files.
 
-The app includes the 30 built-in `.film` profiles ported from the Darkroom project. The selected profile is remembered between launches. Processing runs without the legacy app's deliberate per-strip pauses; it runs off the camera UI thread and only one capture is developed at a time.
+An unprocessed source image is not added to the gallery. If development or final saving fails, the original is deleted from the temporary cache and no source image is published.
 
 ## Camera resolution
 
-The camera uses the largest JPEG output size advertised by the selected Camera2 camera. This is not the same as the Xiaomi stock camera's proprietary high-resolution mode. On the tested Redmi Note 14 Pro+ 5G firmware, the standard third-party Camera2 path previously advertised 4080 × 3060 JPEG/RAW streams (about 12.48 MP). The app does not claim 200 MP capture.
+The app uses the largest JPEG stream advertised by the selected Camera2 camera. This is independent of Xiaomi's proprietary stock-camera high-resolution modes. On the tested Redmi Note 14 Pro+ 5G firmware, the standard third-party Camera2 path previously advertised 4080 × 3060 JPEG/RAW streams (about 12.48 MP). The app does not claim 200 MP capture.
 
 ## Build
 
