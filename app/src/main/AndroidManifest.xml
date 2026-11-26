@@ -16,6 +16,10 @@
             </intent-filter>
         </activity>
         <activity
+            android:name=".GalleryActivity"
+            android:screenOrientation="unspecified"
+            android:exported="false" />
+        <activity
             android:name=".RawCaptureActivity"
             android:exported="false" />
         <activity
