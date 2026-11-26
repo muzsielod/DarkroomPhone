@@ -45,7 +45,7 @@ public class MainActivity extends Activity {
         root.addView(heading);
 
         TextView intro = new TextView(this);
-        intro.setText("Reads Camera2 sensor characteristics and advertised RAW stream sizes. It does not capture photos or guarantee that a listed stream can be successfully opened.");
+        intro.setText("Reads Camera2 sensor characteristics and advertised RAW stream sizes, and includes an experimental genuine RAW DNG capture test.");
         intro.setTextSize(14);
         intro.setPadding(0, 12, 0, 16);
         root.addView(intro);
@@ -60,6 +60,12 @@ public class MainActivity extends Activity {
             }
         });
         root.addView(inspect);
+
+        Button captureRaw = new Button(this);
+        captureRaw.setText("Test RAW DNG capture");
+        captureRaw.setOnClickListener(v ->
+                startActivity(new android.content.Intent(this, RawCaptureActivity.class)));
+        root.addView(captureRaw);
 
         Button share = new Button(this);
         share.setText("Share / export report");
