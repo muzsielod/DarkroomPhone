@@ -1,6 +1,6 @@
 # Darkroom Phone
 
-An Android Camera2 camera app for Redmi devices that applies a selected Darkroom film look to every captured JPEG before saving it.
+An Android Camera2 camera app for Redmi devices that applies a selected Darkroom film look before saving the developed photo.
 
 ## Camera workflow
 
@@ -8,27 +8,37 @@ An Android Camera2 camera app for Redmi devices that applies a selected Darkroom
 - The live preview is a low-resolution YUV stream processed with the same Darkroom film-look engine used for final development. It is an approximation of the final image, not a pixel-identical proof; full-resolution processing and JPEG encoding can differ slightly.
 - Choose one of the 30 included film profiles, then open **Adjust** to fine-tune highlight tone, shadow tone, grain, detail, halation, contrast, saturation and highlight roll-off.
 - Adjustments are saved separately for each film. **Reset defaults** restores and saves that film profile's starting values.
-- Select a minimum shutter speed of Auto, 1/30, 1/60, 1/125, 1/250 or 1/500 s. When the selected Camera2 camera advertises manual sensor controls, the app meters with auto exposure, caps the still exposure time at the chosen value, and raises ISO proportionally to compensate. If the required ISO exceeds the sensor's advertised maximum, the app preserves the shutter limit and reports that the ISO limit was reached; the photo may then be darker. Flash can override the minimum-shutter setting. Unsupported cameras remain in Auto exposure and show that the feature is unavailable.
-- The shutter control is disabled during development so that captures are processed one at a time.
+- Select a minimum shutter speed of Auto, 1/30, 1/60, 1/125, 1/250 or 1/500 s. When the selected Camera2 camera advertises manual sensor controls, the app meters with auto exposure, caps the still exposure time at the chosen value, and raises ISO proportionally to compensate. If the required ISO exceeds the sensor's advertised maximum, the app preserves the shutter limit and reports that the ISO limit was reached; the photo may then be darker. Flash can override the minimum-shutter setting. Unsupported cameras remain in Auto exposure.
+- On the rear camera, the app prefers the largest advertised `RAW_SENSOR` stream. It writes a temporary DNG using Android `DngCreator`, demosaics that DNG with the pinned LibRaw 0.22.3 Android build, and sends the decoded image through the Darkroom film pipeline.
+- If RAW capture, DNG writing or LibRaw decoding fails, the app explicitly captures a JPEG fallback and reports that fallback in the status message. Front-camera capture and cameras without a usable RAW stream use JPEG.
+- The shutter control is disabled during capture and development so that captures are processed one at a time.
+
+## Import and high-resolution JPEG processing
+
+Use **Import** to choose a JPEG from the Android photo picker. This lets you develop a high-resolution JPEG made by Xiaomi's stock camera even though that proprietary capture mode is not exposed through standard third-party Camera2.
+
+For source JPEGs of at least 150 MP, the processing pipeline automatically reduces each dimension by 2 using strip-based 2×2 area resampling in linear light. For the tested 16,320 × 12,240 Xiaomi JPEG, the developed output is 8,160 × 6,120 (about 49.94 MP). This is a true 75% reduction in total pixel count, not the existing half-total-pixel export mode.
 
 ## Save behavior
 
-1. Capture a JPEG.
-2. Hold the original temporarily in the app's private cache.
-3. Develop it at its original capture dimensions on a background worker.
+1. Capture using RAW where available, or choose a JPEG through **Import**.
+2. Keep the DNG, decoded intermediate and/or imported source temporarily in the app's private cache.
+3. Develop on a background worker. Standard RAW decoding currently produces an 8-bit sRGB intermediate before the film pipeline; a full 16-bit/float RAW-to-film pipeline remains future work.
 4. Save only the developed JPEG to `DCIM/Darkroom Phone`.
-5. Delete the temporary original and intermediate files.
+5. Delete temporary DNG, source and intermediate files.
 
-An unprocessed source image is not added to the gallery. If development or final saving fails, the original is deleted from the temporary cache and no source image is published.
+An unprocessed source image is not added to the gallery. If development or final saving fails, no source image is published.
 
-## Camera resolution
+## Camera resolution and current limits
 
-The app uses the largest JPEG stream advertised by the selected Camera2 camera. This is independent of Xiaomi's proprietary stock-camera high-resolution modes. On the tested Redmi Note 14 Pro+ 5G firmware, the standard third-party Camera2 path previously advertised 4080 × 3060 JPEG/RAW streams (about 12.48 MP). The app does not claim 200 MP capture.
+The app uses standard Camera2 streams, not Xiaomi's private stock-camera capture path. On the tested Redmi Note 14 Pro+ 5G firmware, the rear camera advertises 4080 × 3060 RAW_SENSOR (about 12.48 MP), with no 50 MP RAW stream or public ultra-high-resolution sensor capability. The app therefore does **not** capture 50 MP RAW or 200 MP JPEG itself.
+
+The stock camera's 200 MP JPEG can be imported and developed to about 50 MP using the linear-light resampler described above. Accessing Xiaomi's proprietary 200 MP capture mode directly from Darkroom Phone requires separate vendor-HAL research.
 
 ## Build
 
-Pushes to `feature/darkroom-phone` build a debug APK through GitHub Actions. Download the `Darkroom-Phone-debug` artifact from the completed workflow run.
+Pushes to `feature/darkroom-phone` build a debug APK through GitHub Actions. The workflow builds the pinned LibRaw JNI library for `arm64-v8a` with Android NDK 29.0.13846066, then packages it with the app. Download the `Darkroom-Phone-debug` artifact from the completed workflow run.
 
 ## Licensing
 
-The integrated Darkroom film-processing source and film profiles are distributed under GNU GPL version 2 or later. See [LICENSE](LICENSE).
+The integrated Darkroom film-processing source and film profiles are distributed under GNU GPL version 2 or later. See [LICENSE](LICENSE). LibRaw is dual-licensed; this build uses its LGPL-2.1 option. The license and copyright notices are included in app assets, and the Android port source is pinned and documented in [third_party/LibRaw/README.md](third_party/LibRaw/README.md).
