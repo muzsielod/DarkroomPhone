@@ -42,10 +42,14 @@ final class RawDngDecoder {
             Libraw.setUseCameraMatrix(1);
 
             pixels = Libraw.getPixels8();
+            if (pixels == null) {
+                throw new IOException("LibRaw could not demosaic this DNG");
+            }
+            // The JNI bridge exposes dimensions through its decoded-image pointer.
+            // Do not call these accessors unless getPixels8() succeeded.
             int width = Libraw.getBitmapWidth();
             int height = Libraw.getBitmapHeight();
-            if (pixels == null || width <= 0 || height <= 0
-                    || (long) width * height != pixels.length) {
+            if (width <= 0 || height <= 0 || (long) width * height != pixels.length) {
                 throw new IOException("LibRaw returned invalid decoded image dimensions");
             }
 
