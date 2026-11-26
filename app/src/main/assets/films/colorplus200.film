@@ -1,0 +1,45 @@
+# Kodak ColorPlus 200 inspired: gentle warmth, natural colour and fine grain.
+# Priority 5: conservative stock-family profile refinement; creative approximation, not scan-calibrated.
+order=6
+profileRevision=5
+name=Kodak ColorPlus 200
+description=Warm, natural colour and soft highlights
+logo=CP
+artwork=colorplus200
+accent=E4A73B
+contrast=1.02
+highlightRolloff=27
+black=0.025
+white=0.99
+sat=1.00
+gammaR=0.99
+gammaG=1.00
+gammaB=1.02
+shadowR=0.004
+shadowG=0.003
+shadowB=0.002
+highR=0.008
+highG=0.004
+highB=-0.006
+grain=0.40
+grainSize=1
+halation=0.18
+halationRadius=0.030
+halationR=1.0
+halationG=0.4
+halationB=0.12
+halationThreshold=0.72
+halationSoftness=0.19
+halationBloom=0.22
+mixRG=0.03
+satHigh=-0.15
+grainColor=0.4
+toneToe=0.015
+toneShoulder=0.29
+# Film-specific hue response: small local adjustments, not a global saturation shift.
+hueSatOrange=0.040
+hueSatYellow=0.040
+hueSatGreen=0.000
+hueSatCyan=-0.020
+hueSatBlue=-0.030
+hueShiftYellow=-1.000
