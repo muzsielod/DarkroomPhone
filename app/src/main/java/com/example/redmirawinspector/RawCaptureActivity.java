@@ -58,6 +58,10 @@ public class RawCaptureActivity extends Activity {
         capture.setText("Capture largest RAW DNG");
         capture.setOnClickListener(v -> beginCapture());
         root.addView(capture);
+        Button idealRaw = new Button(this);
+        idealRaw.setText("Test EnableIdealRAW (experimental)");
+        idealRaw.setOnClickListener(v -> beginCapture(true));
+        root.addView(idealRaw);
         Button copy = new Button(this);
         copy.setText("Copy diagnostics");
         copy.setOnClickListener(v -> copyDiagnostics());
@@ -130,7 +134,11 @@ public class RawCaptureActivity extends Activity {
         }
     }
 
-    private void beginCapture() {
+    private static final String IDEAL_RAW_KEY_NAME = "org.codeaurora.qcamera3.sessionParameters.EnableIdealRAW";
+
+    private void beginCapture() { beginCapture(false); }
+
+    private void beginCapture(boolean idealRawTest) {
         if (busy) return;
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.CAMERA},CAMERA_PERMISSION);
@@ -147,6 +155,12 @@ public class RawCaptureActivity extends Activity {
             }
             if (rearId == null) { log("No public rear camera was found."); return; }
             log("Camera ID: "+rearId+". Inspecting advertised HP3 modes and Xiaomi metadata…");
+            final CaptureRequest.Key<Byte> idealRawKey = idealRawTest ? findIdealRawRequestKey(characteristics) : null;
+            if (idealRawTest && idealRawKey == null) {
+                log("IDEAL RAW TEST NOT RUN: EnableIdealRAW was not found in the advertised capture-request keys.");
+                return;
+            }
+            if (idealRawTest) log("EXPERIMENT: EnableIdealRAW = 1 (byte). This is an opt-in test; baseline capture remains unchanged.");
             dumpMetadataKeys("CHARACTERISTICS", characteristics.getKeys(), characteristics);
             dumpAvailableRequestKeys(characteristics);
             StreamConfigurationMap map = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
@@ -178,7 +192,7 @@ public class RawCaptureActivity extends Activity {
                 @Override public void onOpened(CameraDevice opened) {
                     camera=opened;
                     try {
-                        opened.createCaptureSession(Collections.singletonList(reader.getSurface()),new CameraCaptureSession.StateCallback() {
+                        CameraCaptureSession.StateCallback sessionCallback = new CameraCaptureSession.StateCallback() {
                             @Override public void onConfigured(CameraCaptureSession configured) {
                                 session=configured;
                                 try {
@@ -186,6 +200,7 @@ public class RawCaptureActivity extends Activity {
                                     request.addTarget(reader.getSurface());
                                     request.set(CaptureRequest.CONTROL_MODE,CaptureRequest.CONTROL_MODE_AUTO);
                                     request.set(CaptureRequest.CONTROL_AE_MODE,CaptureRequest.CONTROL_AE_MODE_ON);
+                                    if (idealRawTest) request.set(idealRawKey, (byte) 1);
                                     configured.capture(request.build(),new CameraCaptureSession.CaptureCallback() {
                                         @Override public void onCaptureCompleted(CameraCaptureSession s,CaptureRequest q,TotalCaptureResult metadata) {
                                             result=metadata;
@@ -204,7 +219,27 @@ public class RawCaptureActivity extends Activity {
                                 log("Camera HAL rejected the RAW capture session configuration for "+sizeText(selected)+".");
                                 finishCapture();
                             }
-                        },handler);
+                        };
+                        if (idealRawTest && Build.VERSION.SDK_INT >= 28) {
+                            try {
+                                CaptureRequest.Builder sessionParameters = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
+                                sessionParameters.set(idealRawKey, (byte) 1);
+                                SessionConfiguration config = new SessionConfiguration(
+                                    SessionConfiguration.SESSION_REGULAR,
+                                    Collections.singletonList(new OutputConfiguration(reader.getSurface())),
+                                    handler::post,
+                                    sessionCallback);
+                                config.setSessionParameters(sessionParameters.build());
+                                camera.createCaptureSession(config);
+                                log("EnableIdealRAW=1 supplied as a session parameter and capture-request value.");
+                            } catch (Exception e) {
+                                log("IDEAL RAW SESSION TEST FAILED before capture: " + e.getClass().getSimpleName() + ": " + e.getMessage());
+                                finishCapture();
+                            }
+                        } else {
+                            if (idealRawTest) log("API below 28: testing EnableIdealRAW as a capture-request value only.");
+                            camera.createCaptureSession(Collections.singletonList(reader.getSurface()), sessionCallback, handler);
+                        }
                     } catch(Exception e) { log("Could not configure RAW session: "+e); finishCapture(); }
                 }
                 @Override public void onDisconnected(CameraDevice disconnected) {
@@ -229,6 +264,18 @@ public class RawCaptureActivity extends Activity {
         StringBuilder out = new StringBuilder(label + ":");
         for (Size size : sizes) out.append("\\n  ").append(sizeText(size));
         log(out.toString());
+    }
+
+    @SuppressWarnings("unchecked")
+    private CaptureRequest.Key<Byte> findIdealRawRequestKey(CameraCharacteristics c) {
+        List<CaptureRequest.Key<?>> keys = c.getAvailableCaptureRequestKeys();
+        if (keys == null) return null;
+        for (CaptureRequest.Key<?> key : keys) {
+            if (IDEAL_RAW_KEY_NAME.equals(key.getName())) {
+                return (CaptureRequest.Key<Byte>) key;
+            }
+        }
+        return null;
     }
 
     private void dumpAvailableRequestKeys(CameraCharacteristics c) {
