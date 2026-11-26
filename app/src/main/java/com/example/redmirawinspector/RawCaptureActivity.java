@@ -170,23 +170,42 @@ public class RawCaptureActivity extends Activity {
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})
-    private void dumpMetadataKeys(String label, List<? extends CameraMetadata.Key<?>> keys, CameraMetadata metadata) {
+    private void dumpMetadataKeys(String label, List<CameraCharacteristics.Key<?>> keys, CameraCharacteristics metadata) {
         StringBuilder out = new StringBuilder(label + " — Xiaomi / high-resolution related keys:");
         int found = 0;
-        for (CameraMetadata.Key<?> key : keys) {
+        for (CameraCharacteristics.Key<?> key : keys) {
             String name = key.getName();
-            String lower = name.toLowerCase(Locale.ROOT);
-            if (!(lower.contains("xiaomi") || lower.contains("ultra") ||
-                  lower.contains("raw") || lower.contains("remosaic") ||
-                  lower.contains("superresolution") || lower.contains("super_resolution") ||
-                  lower.contains("pixelarray") || lower.contains("availablecapabilities") ||
-                  lower.contains("scaler"))) continue;
-            Object value = metadata.get((CameraMetadata.Key) key);
+            if (!isInterestingKey(name)) continue;
+            Object value = metadata.get((CameraCharacteristics.Key) key);
             out.append("\\n  ").append(name).append(" = ").append(formatValue(value));
             found++;
         }
         if (found == 0) out.append("\\n  No matching keys are exposed through the public Camera2 metadata list.");
         log(out.toString());
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private void dumpMetadataKeys(String label, List<CaptureResult.Key<?>> keys, CaptureResult metadata) {
+        StringBuilder out = new StringBuilder(label + " — Xiaomi / high-resolution related keys:");
+        int found = 0;
+        for (CaptureResult.Key<?> key : keys) {
+            String name = key.getName();
+            if (!isInterestingKey(name)) continue;
+            Object value = metadata.get((CaptureResult.Key) key);
+            out.append("\\n  ").append(name).append(" = ").append(formatValue(value));
+            found++;
+        }
+        if (found == 0) out.append("\\n  No matching keys are exposed through the public Camera2 metadata list.");
+        log(out.toString());
+    }
+
+    private boolean isInterestingKey(String name) {
+        String lower = name.toLowerCase(Locale.ROOT);
+        return lower.contains("xiaomi") || lower.contains("ultra") ||
+               lower.contains("raw") || lower.contains("remosaic") ||
+               lower.contains("superresolution") || lower.contains("super_resolution") ||
+               lower.contains("pixelarray") || lower.contains("availablecapabilities") ||
+               lower.contains("scaler");
     }
 
     private String formatValue(Object value) {
