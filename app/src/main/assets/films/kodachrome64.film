@@ -1,0 +1,40 @@
+# Priority 5: conservative stock-family profile refinement; creative approximation, not scan-calibrated.
+artwork=kodachrome64
+order=15
+profileRevision=5
+# Kodachrome 64 inspired; provisional, not calibrated.
+name=Kodak Kodachrome 64
+description=Warm colour, rich contrast and fine grain
+logo=K64
+accent=B84F36
+contrast=1.11
+highlightRolloff=18
+black=0.013
+white=0.995
+sat=1.08
+gammaR=0.975
+gammaG=0.99
+gammaB=1.02
+shadowB=0.004
+highR=0.012
+highG=0.005
+highB=-0.006
+grain=0.18
+grainSize=1
+halation=0
+mixRG=-0.02
+mixGR=0.03
+satHigh=-0.15
+grainColor=0.1
+toneToe=0.005
+toneShoulder=0.12
+# Film-specific hue response: small local adjustments, not a global saturation shift.
+hueSatRed=0.040
+hueSatOrange=0.070
+hueSatYellow=0.030
+hueSatGreen=0.040
+hueSatCyan=0.010
+hueSatBlue=0.020
+hueSatMagenta=0.020
+hueShiftOrange=-1.000
+hueShiftYellow=-1.000
