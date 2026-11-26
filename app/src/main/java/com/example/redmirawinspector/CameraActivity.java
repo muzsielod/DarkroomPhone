@@ -705,7 +705,11 @@ public class CameraActivity extends Activity {
             previewBuilder.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON);
             previewBuilder.set(CaptureRequest.CONTROL_AF_MODE,
                     CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
-            camera.createCaptureSession(Arrays.asList(yuvReader.getSurface(), jpegReader.getSurface()),
+            List<Surface> outputs = new ArrayList<>();
+            outputs.add(yuvReader.getSurface());
+            outputs.add(jpegReader.getSurface());
+            if (rawReader != null) outputs.add(rawReader.getSurface());
+            camera.createCaptureSession(outputs,
                     new CameraCaptureSession.StateCallback() {
                 @Override public void onConfigured(CameraCaptureSession configured) {
                     if (camera == null) { configured.close(); return; }
@@ -728,7 +732,15 @@ public class CameraActivity extends Activity {
                     }
                 }
                 @Override public void onConfigureFailed(CameraCaptureSession failed) {
-                    showStatus("Preview configuration failed; this camera may not support the live film stream");
+                    if (rawReader != null) {
+                        showStatus("RAW stream configuration rejected; retrying JPEG camera mode…");
+                        rawReader.close();
+                        rawReader = null;
+                        rawEnabled = false;
+                        createPreviewSession();
+                    } else {
+                        showStatus("Preview configuration failed; this camera may not support the live film stream");
+                    }
                 }
             }, cameraHandler);
         } catch (Exception e) {
