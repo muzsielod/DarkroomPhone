@@ -1230,6 +1230,15 @@ public class CameraActivity extends Activity {
         if (camera != null) { camera.close(); camera = null; }
         if (jpegReader != null) { jpegReader.close(); jpegReader = null; }
         if (yuvReader != null) { yuvReader.close(); yuvReader = null; }
+        if (rawReader != null) { rawReader.close(); rawReader = null; }
+        rawEnabled = false;
+        synchronized (rawCaptureLock) {
+            if (pendingRawImage != null) { pendingRawImage.close(); pendingRawImage = null; }
+            pendingRawResult = null;
+            if (captureBusy.get() && !rawDevelopmentStarted) {
+                finishCapture("Capture interrupted before RAW data was received");
+            }
+        }
     }
 
     private void showStatus(String message) {
