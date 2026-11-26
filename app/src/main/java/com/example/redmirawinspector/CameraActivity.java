@@ -773,10 +773,10 @@ lastAutoExposureNs = 0;
                 viewHeight / (float) previewSize.getHeight());
 
         Matrix matrix = new Matrix();
-        matrix.setScale(scale, scale);
-        matrix.postTranslate(
-                centerX - previewSize.getWidth() * scale / 2f,
-                centerY - previewSize.getHeight() * scale / 2f);
+        // Scale around the view centre. Using a separate post-translation here
+        // is sensitive to matrix concatenation order and can shift the image,
+        // leaving a large uncovered strip on one side.
+        matrix.setScale(scale, scale, centerX, centerY);
         previewView.setTransform(matrix);
     }
 
