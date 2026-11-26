@@ -70,6 +70,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class CameraActivity extends Activity {
     private static final int CAMERA_PERMISSION = 70;
     private static final int IMPORT_PHOTO_REQUEST = 71;
+    private static final int IMPORT_MODE_NORMAL = 0;
+    private static final int IMPORT_MODE_HIGH_RES = 1;
     private static final int[] SLIDER_FIELDS = {0, 1, 2, 3, 4, 5, 6, 7};
     private static final String[] SLIDER_NAMES = {
             "Highlight tone", "Shadow tone", "Grain", "Detail",
@@ -87,6 +89,8 @@ public class CameraActivity extends Activity {
     private Button filmButton;
     private Button adjustButton;
     private Button shutterSpeedButton;
+    private Button importModeButton;
+    private int importMode = IMPORT_MODE_NORMAL;
 
     private CameraManager cameraManager;
     private HandlerThread cameraThread;
@@ -166,6 +170,9 @@ public class CameraActivity extends Activity {
         }
         minShutterDenominator = getSharedPreferences("camera_controls", MODE_PRIVATE)
                 .getInt("min_shutter_denominator", 0);
+        importMode = getSharedPreferences("camera_controls", MODE_PRIVATE)
+                .getInt("import_mode", IMPORT_MODE_NORMAL);
+        if (importMode != IMPORT_MODE_HIGH_RES) importMode = IMPORT_MODE_NORMAL;
         refreshPreviewConfig();
         orientationListener = new OrientationEventListener(this) {
             @Override public void onOrientationChanged(int orientation) {
@@ -266,9 +273,9 @@ public class CameraActivity extends Activity {
                 startActivity(new android.content.Intent(this, GalleryActivity.class)));
         row.addView(photosButton, weightedButton());
 
-        Button importButton = makeButton("Import");
-        importButton.setOnClickListener(v -> chooseImportPhoto());
-        row.addView(importButton, weightedButton());
+        importModeButton = makeButton(importModeLabel());
+        importModeButton.setOnClickListener(v -> chooseImportMode());
+        row.addView(importModeButton, weightedButton());
         controls.addView(row);
 
         FrameLayout.LayoutParams controlsParams = new FrameLayout.LayoutParams(
@@ -885,11 +892,34 @@ public class CameraActivity extends Activity {
         return (sensorOrientation - deviceOrientation + 360) % 360;
     }
 
+    private String importModeLabel() {
+        return importMode == IMPORT_MODE_HIGH_RES ? "High Res Mode" : "Normal Mode";
+    }
+
+    private void chooseImportMode() {
+        if (captureBusy.get()) return;
+        String[] modes = {"Normal — DNG / RAW", "High Res — 200 MP JPEG to 50 MP"};
+        new AlertDialog.Builder(this)
+                .setTitle("Import mode")
+                .setSingleChoiceItems(modes, importMode, (dialog, which) -> {
+                    importMode = which == IMPORT_MODE_HIGH_RES ? IMPORT_MODE_HIGH_RES : IMPORT_MODE_NORMAL;
+                    getSharedPreferences("camera_controls", MODE_PRIVATE).edit()
+                            .putInt("import_mode", importMode).apply();
+                    if (importModeButton != null) importModeButton.setText(importModeLabel());
+                    showStatus(importMode == IMPORT_MODE_NORMAL
+                            ? "Normal mode: import a DNG / RAW file"
+                            : "High Res mode: import a 200 MP JPEG");
+                    dialog.dismiss();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
     private void chooseImportPhoto() {
         if (captureBusy.get()) return;
         android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(android.content.Intent.CATEGORY_OPENABLE);
-        intent.setType("image/jpeg");
+        intent.setType(importMode == IMPORT_MODE_NORMAL ? "image/x-adobe-dng" : "image/jpeg");
         try {
             startActivityForResult(intent, IMPORT_PHOTO_REQUEST);
         } catch (Exception e) {
@@ -915,13 +945,16 @@ public class CameraActivity extends Activity {
                 ? new FilmStock("neutral", "Neutral", "No film look") : selectedFilm;
         final DevelopSettings settings = Prefs.settings(getApplicationContext(), film);
         final String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
-        showStatus("Importing JPEG for " + film.name + "…");
+        showStatus(importMode == IMPORT_MODE_NORMAL
+                ? "Importing DNG / RAW…"
+                : "Importing high-resolution JPEG…");
         try {
             processingExecutor.execute(() -> {
                 File importedTemp = null;
                 File developedTemp = null;
                 try {
-                    importedTemp = File.createTempFile("darkroom-import-", ".jpg", getCacheDir());
+                    importedTemp = File.createTempFile("darkroom-import-",
+                            importMode == IMPORT_MODE_NORMAL ? ".dng" : ".jpg", getCacheDir());
                     try (InputStream input = getContentResolver().openInputStream(sourceUri);
                          FileOutputStream output = new FileOutputStream(importedTemp)) {
                         if (input == null) throw new IOException("Cannot read selected photo");
@@ -932,9 +965,23 @@ public class CameraActivity extends Activity {
                     }
                     if (importedTemp.length() <= 0) throw new IOException("Selected photo is empty");
 
+                    File developmentSource = importedTemp;
+                    if (importMode == IMPORT_MODE_NORMAL) {
+                        File decodedRaw = File.createTempFile("darkroom-import-raw-decoded-", ".jpg", getCacheDir());
+                        try {
+                            showStatus("Developing…  •  demosaicing DNG with LibRaw");
+                            RawDngDecoder.decodeToJpeg(importedTemp, decodedRaw);
+                            developmentSource = decodedRaw;
+                        } catch (Exception e) {
+                            decodedRaw.delete();
+                            throw e;
+                        }
+                    }
                     developedTemp = File.createTempFile("darkroom-import-developed-", ".jpg", getCacheDir());
                     File scratch = new File(getCacheDir(), "darkroom-work");
-                    Pipeline.process(getApplicationContext(), importedTemp, developedTemp, scratch,
+                    final File sourceForDevelopment = developmentSource;
+                    showStatus("Developing…");
+                    Pipeline.process(getApplicationContext(), sourceForDevelopment, developedTemp, scratch,
                             film, settings, new Pipeline.Progress() {
                         private int lastPercent = -1;
                         @Override public void onStage(String stage, int percent) {
@@ -946,13 +993,18 @@ public class CameraActivity extends Activity {
                     }, true, false);
 
                     publishDevelopedPhoto(developedTemp, stamp, film);
-                    finishCapture("Imported and developed photo  •  " + film.name);
+                    finishCapture(importMode == IMPORT_MODE_NORMAL
+                            ? "DNG developed  •  " + film.name
+                            : "High-resolution JPEG developed at approximately 50 MP  •  " + film.name);
                 } catch (Exception e) {
                     if (e instanceof InterruptedException) Thread.currentThread().interrupt();
                     finishCapture("Import/development failed — photo not saved: " + e.getMessage());
                 } finally {
                     if (importedTemp != null && importedTemp.exists()) importedTemp.delete();
                     if (developedTemp != null && developedTemp.exists()) developedTemp.delete();
+                    // The decoded RAW intermediate is also temporary; remove any remaining import decode.
+                    File[] leftovers = getCacheDir().listFiles((dir, name) -> name.startsWith("darkroom-import-raw-decoded-"));
+                    if (leftovers != null) for (File file : leftovers) file.delete();
                 }
             });
         } catch (RuntimeException e) {
