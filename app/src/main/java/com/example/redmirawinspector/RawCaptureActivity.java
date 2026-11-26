@@ -148,6 +148,7 @@ public class RawCaptureActivity extends Activity {
     }
 
     private static final String IDEAL_RAW_KEY_NAME = "org.codeaurora.qcamera3.sessionParameters.EnableIdealRAW";
+    private static final String RAW_CB_SOURCE_KEY_NAME = "org.codeaurora.qcamera3.sessionParameters.RawCbSourceType";
 
     private synchronized void recordExperiment(String line) {
         if (!experimentalRun) return;
@@ -194,6 +195,11 @@ public class RawCaptureActivity extends Activity {
             if (rearId == null) { log("No public rear camera was found."); return; }
             log("Camera ID: "+rearId+". Inspecting advertised HP3 modes and Xiaomi metadata…");
             final CaptureRequest.Key<Byte> idealRawKey = idealRawTest ? findIdealRawRequestKey(characteristics) : null;
+            if (idealRawTest) {
+                boolean rawCbAdvertised = isRequestKeyAdvertised(characteristics, RAW_CB_SOURCE_KEY_NAME);
+                recordExperiment("RawCbSourceType key: " + (rawCbAdvertised ? "advertised" : "not advertised") + ".");
+                recordExperiment("RawCbSourceType: NOT SET; valid enum values have not been verified for this firmware, so no guessed value was written.");
+            }
             if (idealRawTest && idealRawKey == null) {
                 recordExperiment("EnableIdealRAW key: NOT ADVERTISED; test aborted.");
                 log("IDEAL RAW TEST NOT RUN: EnableIdealRAW was not found in the advertised capture-request keys.");
@@ -318,6 +324,13 @@ public class RawCaptureActivity extends Activity {
         StringBuilder out = new StringBuilder(label + ":");
         for (Size size : sizes) out.append("\\n  ").append(sizeText(size));
         log(out.toString());
+    }
+
+    private boolean isRequestKeyAdvertised(CameraCharacteristics c, String name) {
+        List<CaptureRequest.Key<?>> keys = c.getAvailableCaptureRequestKeys();
+        if (keys == null) return false;
+        for (CaptureRequest.Key<?> key : keys) if (name.equals(key.getName())) return true;
+        return false;
     }
 
     @SuppressWarnings("unchecked")
