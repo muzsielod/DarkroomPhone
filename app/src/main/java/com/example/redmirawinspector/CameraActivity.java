@@ -17,6 +17,7 @@ import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraDevice;
 import android.hardware.camera2.CameraManager;
 import android.hardware.camera2.CaptureRequest;
+import android.hardware.camera2.DngCreator;
 import android.hardware.camera2.CaptureResult;
 import android.hardware.camera2.TotalCaptureResult;
 import android.hardware.camera2.params.StreamConfigurationMap;
@@ -94,6 +95,13 @@ public class CameraActivity extends Activity {
     private CaptureRequest.Builder previewBuilder;
     private ImageReader jpegReader;
     private ImageReader yuvReader;
+    private ImageReader rawReader;
+    private final Object rawCaptureLock = new Object();
+    private Image pendingRawImage;
+    private TotalCaptureResult pendingRawResult;
+    private boolean rawDevelopmentStarted = false;
+    private volatile boolean rawEnabled = false;
+    private final AtomicBoolean rawFallbackStarted = new AtomicBoolean(false);
     private String cameraId;
     private CameraCharacteristics characteristics;
     private Size previewSize;
@@ -593,6 +601,17 @@ public class CameraActivity extends Activity {
                     ImageFormat.JPEG, 2);
             yuvReader = ImageReader.newInstance(previewSize.getWidth(), previewSize.getHeight(),
                     ImageFormat.YUV_420_888, 3);
+
+            Size[] rawSizes = map.getOutputSizes(ImageFormat.RAW_SENSOR);
+            rawEnabled = !frontCamera && rawSizes != null && rawSizes.length > 0;
+            if (rawEnabled) {
+                Size rawSize = choosePhotoSize(rawSizes);
+                if (rawReader != null) rawReader.close();
+                rawReader = ImageReader.newInstance(rawSize.getWidth(), rawSize.getHeight(), ImageFormat.RAW_SENSOR, 2);
+                rawReader.setOnImageAvailableListener(this::onRawImageAvailable, cameraHandler);
+            } else {
+                if (rawReader != null) { rawReader.close(); rawReader = null; }
+            }
 
             jpegReader.setOnImageAvailableListener(reader -> {
                 Image image = null;
