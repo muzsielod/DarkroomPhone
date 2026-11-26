@@ -9,7 +9,6 @@ import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Matrix;
-import android.graphics.Rect;
 import android.graphics.ImageFormat;
 import android.hardware.camera2.CameraAccessException;
 import android.hardware.camera2.CameraCaptureSession;
@@ -45,7 +44,6 @@ import android.widget.TextView;
 
 import org.darkroom.DevelopSettings;
 import org.darkroom.FilmCatalog;
-import org.darkroom.FilmLook;
 import org.darkroom.FilmStock;
 import org.darkroom.Pipeline;
 import org.darkroom.Prefs;
@@ -82,14 +80,12 @@ public class CameraActivity extends Activity {
             "Auto", "1/30 s", "1/60 s", "1/125 s", "1/250 s", "1/500 s"
     };
 
-    private ImageView previewView;
     private TextView status;
-    private Button flashButton;
     private Button shutterButton;
     private Button filmButton;
     private Button adjustButton;
     private Button shutterSpeedButton;
-    private Button importModeButton;
+    private Button galleryButton;
     private int importMode = IMPORT_MODE_NORMAL;
 
     private CameraManager cameraManager;
@@ -97,9 +93,7 @@ public class CameraActivity extends Activity {
     private Handler cameraHandler;
     private CameraDevice camera;
     private CameraCaptureSession session;
-    private CaptureRequest.Builder previewBuilder;
     private ImageReader jpegReader;
-    private ImageReader yuvReader;
     private ImageReader rawReader;
     private ImageReader retainedRawReader;
     private final Object rawCaptureLock = new Object();
@@ -113,7 +107,6 @@ public class CameraActivity extends Activity {
     private volatile boolean cameraCapturePending = false;
     private String cameraId;
     private CameraCharacteristics characteristics;
-    private Size previewSize;
     private boolean frontCamera = false;
     private boolean flashEnabled = false;
     private boolean opening = false;
@@ -135,28 +128,10 @@ public class CameraActivity extends Activity {
     private volatile boolean flashOverrodeMinShutter = false;
 
     private final AtomicBoolean captureBusy = new AtomicBoolean(false);
-    private final AtomicBoolean previewFrameBusy = new AtomicBoolean(false);
     private final ExecutorService processingExecutor = Executors.newSingleThreadExecutor();
-    private final ExecutorService previewExecutor = Executors.newSingleThreadExecutor();
 
     private List<FilmStock> filmStocks = new ArrayList<>();
     private volatile FilmStock selectedFilm;
-    private volatile PreviewConfig previewConfig;
-    private volatile Bitmap lastPreviewBitmap;
-    private FilmLook previewLook;
-    private PreviewConfig activePreviewConfig;
-    private int previewLookWidth = 0;
-    private int previewLookHeight = 0;
-
-    private static final class PreviewConfig {
-        final FilmStock film;
-        final DevelopSettings settings;
-        PreviewConfig(FilmStock film, DevelopSettings settings) {
-            this.film = film;
-            this.settings = settings;
-        }
-    }
-
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         cameraManager = (CameraManager) getSystemService(CAMERA_SERVICE);
@@ -173,7 +148,6 @@ public class CameraActivity extends Activity {
         importMode = getSharedPreferences("camera_controls", MODE_PRIVATE)
                 .getInt("import_mode", IMPORT_MODE_NORMAL);
         if (importMode != IMPORT_MODE_HIGH_RES) importMode = IMPORT_MODE_NORMAL;
-        refreshPreviewConfig();
         orientationListener = new OrientationEventListener(this) {
             @Override public void onOrientationChanged(int orientation) {
                 if (orientation == ORIENTATION_UNKNOWN) return;
@@ -201,88 +175,89 @@ public class CameraActivity extends Activity {
     }
 
     private void buildInterface() {
-        FrameLayout root = new FrameLayout(this);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(0xff080808);
-
-        previewView = new ImageView(this);
-        previewView.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        previewView.setBackgroundColor(0xff080808);
-        root.addView(previewView, new FrameLayout.LayoutParams(-1, -1));
-
-        TextView previewBadge = new TextView(this);
-        previewBadge.setText("LIVE FILM PREVIEW  •  APPROXIMATE");
-        previewBadge.setTextColor(0xffffffff);
-        previewBadge.setTextSize(10);
-        previewBadge.setPadding(12, 6, 12, 6);
-        previewBadge.setBackgroundColor(0x77000000);
-        FrameLayout.LayoutParams badgeParams = new FrameLayout.LayoutParams(
-                -2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        badgeParams.topMargin = (int) (18 * getResources().getDisplayMetrics().density);
-        root.addView(previewBadge, badgeParams);
-
+        FrameLayout pictureArea = new FrameLayout(this);
+        pictureArea.setBackgroundColor(0xff101010);
+        ImageView picture = new ImageView(this);
+        picture.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        pictureArea.addView(picture, new FrameLayout.LayoutParams(-1, -1));
+        TextView galleryHint = new TextView(this);
+        galleryHint.setText("TAP TO OPEN GALLERY");
+        galleryHint.setTextColor(0xffdddddd);
+        galleryHint.setTextSize(13);
+        galleryHint.setGravity(Gravity.CENTER);
+        pictureArea.addView(galleryHint, new FrameLayout.LayoutParams(-1, -1));
+        pictureArea.setOnClickListener(v -> openGalleryChooser());
+        root.addView(pictureArea, new LinearLayout.LayoutParams(-1, 0, 1f));
         LinearLayout controls = new LinearLayout(this);
         controls.setOrientation(LinearLayout.VERTICAL);
-        controls.setPadding(12, 8, 12, 18);
-        controls.setBackgroundColor(0xb8000000);
-
+        controls.setPadding(10, 8, 10, 14);
+        controls.setBackgroundColor(0xff080808);
         status = new TextView(this);
-        status.setText("DARKROOM PHONE  •  LIVE FILM PREVIEW");
-        status.setTextColor(0xffffffff);
+        status.setText("DARKROOM PHONE  •  NORMAL MODE");
+        status.setTextColor(0xffeeeeee);
         status.setTextSize(11);
         status.setGravity(Gravity.CENTER);
+        status.setPadding(4, 4, 4, 10);
         controls.addView(status, new LinearLayout.LayoutParams(-1, -2));
-
-        LinearLayout options = new LinearLayout(this);
-        options.setGravity(Gravity.CENTER);
-        filmButton = makeButton("Film: " + selectedFilm.name);
-        filmButton.setOnClickListener(v -> chooseFilm());
-        options.addView(filmButton, weightedButton());
-        adjustButton = makeButton("Adjust");
-        adjustButton.setOnClickListener(v -> showFilmSettings());
-        options.addView(adjustButton, weightedButton());
-        shutterSpeedButton = makeButton(shutterSpeedLabel());
-        shutterSpeedButton.setOnClickListener(v -> chooseMinimumShutter());
-        options.addView(shutterSpeedButton, weightedButton());
-        controls.addView(options);
-
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER);
-        flashButton = makeButton("Flash off");
-        flashButton.setOnClickListener(v -> {
-            flashEnabled = !flashEnabled;
-            flashButton.setText(flashEnabled ? "Flash on" : "Flash off");
-        });
-        row.addView(flashButton, weightedButton());
-
+        LinearLayout leftControls = new LinearLayout(this);
+        leftControls.setOrientation(LinearLayout.VERTICAL);
+        leftControls.setGravity(Gravity.CENTER);
+        filmButton = makeButton("Film");
+        filmButton.setOnClickListener(v -> chooseFilm());
+        leftControls.addView(filmButton, new LinearLayout.LayoutParams(-1, -2));
+        Button settingsButton = makeButton("Settings");
+        settingsButton.setOnClickListener(v -> showSettingsMenu());
+        leftControls.addView(settingsButton, new LinearLayout.LayoutParams(-1, -2));
+        row.addView(leftControls, new LinearLayout.LayoutParams(0, -2, 1.15f));
         shutterButton = makeButton("●");
         shutterButton.setTextSize(30);
+        shutterButton.setMinHeight((int) (68 * getResources().getDisplayMetrics().density));
         shutterButton.setOnClickListener(v -> capturePhoto());
-        row.addView(shutterButton, weightedButton());
-
-        Button switchCamera = makeButton("Flip");
-        switchCamera.setOnClickListener(v -> {
-            if (captureBusy.get()) return;
-            frontCamera = !frontCamera;
-            closeCamera();
-            if (previewView.isAttachedToWindow()) openCamera();
-        });
-        row.addView(switchCamera, weightedButton());
-
-        Button photosButton = makeButton("Photos");
-        photosButton.setOnClickListener(v ->
-                startActivity(new android.content.Intent(this, GalleryActivity.class)));
-        row.addView(photosButton, weightedButton());
-
-        importModeButton = makeButton(importModeLabel());
-        importModeButton.setOnClickListener(v -> chooseImportMode());
-        row.addView(importModeButton, weightedButton());
+        LinearLayout.LayoutParams shutterParams = new LinearLayout.LayoutParams(0, -2, 1f);
+        shutterParams.setMargins(8, 0, 8, 0);
+        row.addView(shutterButton, shutterParams);
+        galleryButton = makeButton("Gallery");
+        galleryButton.setOnClickListener(v -> openGalleryChooser());
+        row.addView(galleryButton, new LinearLayout.LayoutParams(0, -2, 1.15f));
         controls.addView(row);
-
-        FrameLayout.LayoutParams controlsParams = new FrameLayout.LayoutParams(
-                -1, -2, Gravity.BOTTOM);
-        root.addView(controls, controlsParams);
+        root.addView(controls, new LinearLayout.LayoutParams(-1, -2));
         setContentView(root);
         updateShutterSpeedButton();
+        updateImportModeStatus();
+    }
+
+    private void showSettingsMenu() {
+        if (captureBusy.get()) return;
+        String[] options = {"Adjust", "Shutter", "Import"};
+        new AlertDialog.Builder(this).setTitle("Settings")
+                .setItems(options, (dialog, which) -> {
+                    if (which == 0) showFilmSettings();
+                    else if (which == 1) chooseMinimumShutter();
+                    else if (which == 2) chooseImportMode();
+                }).show();
+    }
+
+    private void openGalleryChooser() {
+        android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_GET_CONTENT);
+        intent.setType("image/*");
+        intent.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+        try {
+            startActivity(android.content.Intent.createChooser(intent, "Choose gallery app"));
+        } catch (Exception e) {
+            showStatus("No gallery app is available: " + e.getMessage());
+        }
+    }
+
+    private void updateImportModeStatus() {
+        if (status != null && !captureBusy.get()) {
+            status.setText("DARKROOM PHONE  •  " + (importMode == IMPORT_MODE_HIGH_RES
+                    ? "HIGH RES MODE" : "NORMAL MODE"));
+        }
     }
 
     private Button makeButton(String label) {
@@ -315,8 +290,7 @@ public class CameraActivity extends Activity {
                         Prefs.setStock(getApplicationContext(), film.id);
                         selectedFilm = film;
                         filmButton.setText("Film: " + film.name);
-                        refreshPreviewConfig();
-                        showStatus("Live preview: " + film.name);
+                                        showStatus("Film selected: " + film.name);
                     } catch (RuntimeException e) {
                         showStatus("Could not save film choice: " + e.getMessage());
                     }
@@ -353,7 +327,7 @@ public class CameraActivity extends Activity {
                     setSettingValue(working[0], field, value);
                     int index = indexForField(field);
                     labels[index].setText(sliderLabel(field, value));
-                    setPreviewConfig(film, working[0]);
+
                 }
                 @Override public void onStartTrackingTouch(SeekBar bar) { }
                 @Override public void onStopTrackingTouch(SeekBar bar) { }
@@ -364,7 +338,7 @@ public class CameraActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         scroll.addView(content);
         TextView hint = new TextView(this);
-        hint.setText("Changes update the live preview. Save to keep them for this film. Reset restores this film's profile defaults.");
+        hint.setText("Changes apply to the next developed photo. Save to keep them for this film. Reset restores this film's profile defaults.");
         hint.setTextColor(0xff555555);
         hint.setPadding(18, 8, 18, 4);
         content.addView(hint, 0);
@@ -380,16 +354,14 @@ public class CameraActivity extends Activity {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
                 try {
                     Prefs.saveForStock(getApplicationContext(), film, working[0]);
-                    refreshPreviewConfig();
-                    showStatus("Saved adjustments for " + film.name);
+                                showStatus("Saved adjustments for " + film.name);
                     dialog.dismiss();
                 } catch (RuntimeException e) {
                     showStatus("Could not save adjustments: " + e.getMessage());
                 }
             });
             dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v -> {
-                refreshPreviewConfig();
-                dialog.dismiss();
+                        dialog.dismiss();
             });
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
                 working[0] = DevelopSettings.forStock(film);
@@ -400,14 +372,14 @@ public class CameraActivity extends Activity {
                 }
                 try {
                     Prefs.saveForStock(getApplicationContext(), film, working[0]);
-                    setPreviewConfig(film, working[0]);
+
                     showStatus("Reset " + film.name + " to its profile defaults");
                 } catch (RuntimeException e) {
                     showStatus("Could not reset film settings: " + e.getMessage());
                 }
             });
         });
-        dialog.setOnCancelListener(d -> refreshPreviewConfig());
+
         dialog.show();
     }
 
@@ -461,16 +433,6 @@ public class CameraActivity extends Activity {
         copy.highlightRolloff = source.highlightRolloff;
         copy.bwFilter = source.bwFilter;
         return copy;
-    }
-
-    private void refreshPreviewConfig() {
-        FilmStock film = selectedFilm == null
-                ? new FilmStock("neutral", "Neutral", "No film look") : selectedFilm;
-        setPreviewConfig(film, Prefs.settings(getApplicationContext(), film));
-    }
-
-    private void setPreviewConfig(FilmStock film, DevelopSettings settings) {
-        previewConfig = new PreviewConfig(film, copySettings(settings));
     }
 
     private void chooseMinimumShutter() {
@@ -540,8 +502,7 @@ public class CameraActivity extends Activity {
             orientationListener.enable();
         }
         startCameraThread();
-        if (previewView != null && previewView.isAttachedToWindow()
-                && checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
             openCamera();
         }
     }
@@ -556,11 +517,7 @@ public class CameraActivity extends Activity {
 
     @Override protected void onDestroy() {
         processingExecutor.shutdown();
-        previewExecutor.shutdown();
-        Bitmap previous = lastPreviewBitmap;
-        lastPreviewBitmap = null;
-        if (previous != null && !previous.isRecycled()) previous.recycle();
-        super.onDestroy();
+super.onDestroy();
     }
 
     private void stopCameraThread() {
@@ -607,18 +564,13 @@ public class CameraActivity extends Activity {
 
             StreamConfigurationMap map = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
             if (map == null) throw new CameraAccessException(CameraAccessException.CAMERA_ERROR);
-            previewSize = chooseYuvPreviewSize(map.getOutputSizes(ImageFormat.YUV_420_888));
-            Size[] jpegSizes = map.getOutputSizes(ImageFormat.JPEG);
+Size[] jpegSizes = map.getOutputSizes(ImageFormat.JPEG);
             Size jpegSize = choosePhotoSize(jpegSizes);
 
             if (jpegReader != null) jpegReader.close();
-            if (yuvReader != null) yuvReader.close();
-            jpegReader = ImageReader.newInstance(jpegSize.getWidth(), jpegSize.getHeight(),
+jpegReader = ImageReader.newInstance(jpegSize.getWidth(), jpegSize.getHeight(),
                     ImageFormat.JPEG, 2);
-            yuvReader = ImageReader.newInstance(previewSize.getWidth(), previewSize.getHeight(),
-                    ImageFormat.YUV_420_888, 3);
-
-            Size[] rawSizes = map.getOutputSizes(ImageFormat.RAW_SENSOR);
+Size[] rawSizes = map.getOutputSizes(ImageFormat.RAW_SENSOR);
             rawEnabled = !frontCamera && rawSizes != null && rawSizes.length > 0;
             if (rawEnabled) {
                 Size rawSize = choosePhotoSize(rawSizes);
@@ -649,8 +601,7 @@ public class CameraActivity extends Activity {
                 }
             }, cameraHandler);
 
-            yuvReader.setOnImageAvailableListener(this::onPreviewImageAvailable, cameraHandler);
-            lastAutoExposureNs = 0;
+lastAutoExposureNs = 0;
             lastAutoSensitivity = 0;
 
             opening = true;
@@ -658,7 +609,7 @@ public class CameraActivity extends Activity {
                 @Override public void onOpened(CameraDevice device) {
                     opening = false;
                     camera = device;
-                    createPreviewSession();
+                    createCaptureSession();
                 }
                 @Override public void onDisconnected(CameraDevice device) {
                     opening = false;
@@ -678,23 +629,6 @@ public class CameraActivity extends Activity {
         }
     }
 
-    private Size chooseYuvPreviewSize(Size[] sizes) {
-        if (sizes == null || sizes.length == 0) return new Size(640, 480);
-        Size best = sizes[0];
-        double bestScore = Double.MAX_VALUE;
-        double targetRatio = 4.0 / 3.0;
-        for (Size s : sizes) {
-            double ratio = s.getWidth() / (double) s.getHeight();
-            double score = Math.abs(ratio - targetRatio) * 1000.0
-                    + Math.abs((long) s.getWidth() * s.getHeight() - 640L * 480L) / 1000.0;
-            if (score < bestScore && s.getWidth() <= 1280 && s.getHeight() <= 960) {
-                best = s;
-                bestScore = score;
-            }
-        }
-        return best;
-    }
-
     private Size choosePhotoSize(Size[] sizes) {
         if (sizes == null || sizes.length == 0) return new Size(1920, 1080);
         Size best = sizes[0];
@@ -711,185 +645,6 @@ public class CameraActivity extends Activity {
             if (!wantFront && facing != null && facing == CameraCharacteristics.LENS_FACING_BACK) return id;
         }
         return null;
-    }
-
-    private void createPreviewSession() {
-        if (camera == null || yuvReader == null || jpegReader == null) return;
-        try {
-            previewBuilder = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
-            previewBuilder.addTarget(yuvReader.getSurface());
-            previewBuilder.set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO);
-            previewBuilder.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON);
-            previewBuilder.set(CaptureRequest.CONTROL_AF_MODE,
-                    CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
-            List<Surface> outputs = new ArrayList<>();
-            outputs.add(yuvReader.getSurface());
-            outputs.add(jpegReader.getSurface());
-            if (rawReader != null) outputs.add(rawReader.getSurface());
-            camera.createCaptureSession(outputs,
-                    new CameraCaptureSession.StateCallback() {
-                @Override public void onConfigured(CameraCaptureSession configured) {
-                    if (camera == null) { configured.close(); return; }
-                    session = configured;
-                    try {
-                        session.setRepeatingRequest(previewBuilder.build(), new CameraCaptureSession.CaptureCallback() {
-                            @Override public void onCaptureCompleted(CameraCaptureSession s,
-                                    CaptureRequest request, TotalCaptureResult result) {
-                                Long exposure = result.get(CaptureResult.SENSOR_EXPOSURE_TIME);
-                                Integer sensitivity = result.get(CaptureResult.SENSOR_SENSITIVITY);
-                                if (exposure != null && exposure > 0 && sensitivity != null && sensitivity > 0) {
-                                    lastAutoExposureNs = exposure;
-                                    lastAutoSensitivity = sensitivity;
-                                }
-                            }
-                        }, cameraHandler);
-                        showStatus("Live preview  •  " + selectedFilm.name);
-                    } catch (CameraAccessException e) {
-                        showStatus("Preview error: " + e.getMessage());
-                    }
-                }
-                @Override public void onConfigureFailed(CameraCaptureSession failed) {
-                    failed.close();
-                    if (rawReader != null) {
-                        showStatus("RAW stream configuration rejected; retrying JPEG camera mode…");
-                        rawReader.close();
-                        rawReader = null;
-                        rawEnabled = false;
-                        createPreviewSession();
-                    } else {
-                        showStatus("Preview configuration failed; this camera may not support the live film stream");
-                    }
-                }
-            }, cameraHandler);
-        } catch (Exception e) {
-            if (rawReader != null) {
-                showStatus("RAW stream setup failed; retrying JPEG camera mode…");
-                rawReader.close();
-                rawReader = null;
-                rawEnabled = false;
-                createPreviewSession();
-            } else {
-                showStatus("Preview setup failed: " + e.getMessage());
-            }
-        }
-    }
-
-    private void onPreviewImageAvailable(ImageReader reader) {
-        Image image = null;
-        if (!previewFrameBusy.compareAndSet(false, true)) {
-            image = reader.acquireLatestImage();
-            if (image != null) image.close();
-            return;
-        }
-        try {
-            image = reader.acquireLatestImage();
-            if (image == null) {
-                previewFrameBusy.set(false);
-                return;
-            }
-            Rect crop = image.getCropRect();
-            int width = crop.width();
-            int height = crop.height();
-            int[] rgb = convertYuvToRgb(image);
-            image.close();
-            image = null;
-            final PreviewConfig config = previewConfig;
-            final int frameWidth = width;
-            final int frameHeight = height;
-            previewExecutor.execute(() -> renderFilmPreview(rgb, frameWidth, frameHeight, config));
-        } catch (Exception e) {
-            if (image != null) image.close();
-            previewFrameBusy.set(false);
-        }
-    }
-
-    private int[] convertYuvToRgb(Image image) {
-        Rect crop = image.getCropRect();
-        int width = crop.width();
-        int height = crop.height();
-        Image.Plane[] planes = image.getPlanes();
-        ByteBuffer yBuffer = planes[0].getBuffer();
-        ByteBuffer uBuffer = planes[1].getBuffer();
-        ByteBuffer vBuffer = planes[2].getBuffer();
-        int yBase = yBuffer.position();
-        int uBase = uBuffer.position();
-        int vBase = vBuffer.position();
-        int yRow = planes[0].getRowStride();
-        int uRow = planes[1].getRowStride();
-        int vRow = planes[2].getRowStride();
-        int yPixel = planes[0].getPixelStride();
-        int uPixel = planes[1].getPixelStride();
-        int vPixel = planes[2].getPixelStride();
-        int[] rgb = new int[width * height];
-        for (int row = 0; row < height; row++) {
-            int sourceY = crop.top + row;
-            int yIndex = yBase + sourceY * yRow + crop.left * yPixel;
-            int uIndex = uBase + (sourceY >> 1) * uRow + (crop.left >> 1) * uPixel;
-            int vIndex = vBase + (sourceY >> 1) * vRow + (crop.left >> 1) * vPixel;
-            for (int col = 0; col < width; col++) {
-                int yy = yBuffer.get(yIndex + col * yPixel) & 0xff;
-                int uu = (uBuffer.get(uIndex + (col >> 1) * uPixel) & 0xff) - 128;
-                int vv = (vBuffer.get(vIndex + (col >> 1) * vPixel) & 0xff) - 128;
-                int c = Math.max(0, yy - 16);
-                int r = (298 * c + 409 * vv + 128) >> 8;
-                int g = (298 * c - 100 * uu - 208 * vv + 128) >> 8;
-                int b = (298 * c + 516 * uu + 128) >> 8;
-                r = Math.max(0, Math.min(255, r));
-                g = Math.max(0, Math.min(255, g));
-                b = Math.max(0, Math.min(255, b));
-                rgb[row * width + col] = 0xff000000 | (r << 16) | (g << 8) | b;
-            }
-        }
-        return rgb;
-    }
-
-    private void renderFilmPreview(int[] rgb, int width, int height, PreviewConfig config) {
-        try {
-            if (config == null || config.film == null) return;
-            if (previewLook == null || activePreviewConfig != config
-                    || previewLookWidth != width || previewLookHeight != height) {
-                previewLook = new FilmLook(config.film, config.settings, 12345, width, height);
-                activePreviewConfig = config;
-                previewLookWidth = width;
-                previewLookHeight = height;
-            }
-            if (previewLook.wantsGlow()) previewLook.setGlow(rgb, width, height);
-            int[] developed = new int[rgb.length];
-            previewLook.process(rgb, width, height, 0, height, developed, 0);
-
-            int rotation = previewRotation();
-            Matrix matrix = new Matrix();
-            if (rotation != 0) matrix.postRotate(rotation);
-            if (frontCamera) matrix.postScale(-1f, 1f, width / 2f, height / 2f);
-            Bitmap source = Bitmap.createBitmap(developed, width, height, Bitmap.Config.ARGB_8888);
-            Bitmap display = rotation == 0 && !frontCamera
-                    ? source : Bitmap.createBitmap(source, 0, 0, width, height, matrix, true);
-            if (display != source) source.recycle();
-
-            if (cameraActive) {
-                runOnUiThread(() -> {
-                    if (!cameraActive || previewView == null || display.isRecycled()) {
-                        display.recycle();
-                        return;
-                    }
-                    Bitmap old = lastPreviewBitmap;
-                    lastPreviewBitmap = display;
-                    previewView.setImageBitmap(display);
-                    if (old != null && old != display && !old.isRecycled()) old.recycle();
-                });
-            } else if (!display.isRecycled()) {
-                display.recycle();
-            }
-        } catch (OutOfMemoryError | RuntimeException e) {
-            showStatus("Live film preview paused: " + e.getMessage());
-        } finally {
-            previewFrameBusy.set(false);
-        }
-    }
-
-    private int previewRotation() {
-        if (frontCamera) return (sensorOrientation + deviceOrientation) % 360;
-        return (sensorOrientation - deviceOrientation + 360) % 360;
     }
 
     private String importModeLabel() {
@@ -1054,24 +809,13 @@ public class CameraActivity extends Activity {
             session.capture(still.build(), new CameraCaptureSession.CaptureCallback() {
                 @Override public void onCaptureCompleted(CameraCaptureSession s,
                         CaptureRequest request, TotalCaptureResult result) {
-                    try {
-                        if (previewBuilder != null && session != null) {
-                            previewBuilder.set(CaptureRequest.CONTROL_AF_TRIGGER,
-                                    CaptureRequest.CONTROL_AF_TRIGGER_IDLE);
-                            session.setRepeatingRequest(previewBuilder.build(), new CameraCaptureSession.CaptureCallback() {
-                                @Override public void onCaptureCompleted(CameraCaptureSession ps,
-                                        CaptureRequest previewRequest, TotalCaptureResult previewResult) {
-                                    Long exposure = previewResult.get(CaptureResult.SENSOR_EXPOSURE_TIME);
-                                    Integer sensitivity = previewResult.get(CaptureResult.SENSOR_SENSITIVITY);
-                                    if (exposure != null && exposure > 0 && sensitivity != null && sensitivity > 0) {
-                                        lastAutoExposureNs = exposure;
-                                        lastAutoSensitivity = sensitivity;
-                                    }
-                                }
-                            }, cameraHandler);
-                        }
-                    } catch (CameraAccessException ignored) { }
-                    if (useRaw) {
+                    Long exposure = result.get(CaptureResult.SENSOR_EXPOSURE_TIME);
+                    Integer sensitivity = result.get(CaptureResult.SENSOR_SENSITIVITY);
+                    if (exposure != null && exposure > 0 && sensitivity != null && sensitivity > 0) {
+                        lastAutoExposureNs = exposure;
+                        lastAutoSensitivity = sensitivity;
+                    }
+if (useRaw) {
                         synchronized (rawCaptureLock) { pendingRawResult = result; }
                         tryStartRawDevelopment();
                         cameraHandler.postDelayed(() -> {
@@ -1406,8 +1150,7 @@ public class CameraActivity extends Activity {
         if (session != null) { session.close(); session = null; }
         if (camera != null) { camera.close(); camera = null; }
         if (jpegReader != null) { jpegReader.close(); jpegReader = null; }
-        if (yuvReader != null) { yuvReader.close(); yuvReader = null; }
-        if (rawReader != null) {
+if (rawReader != null) {
             if (rawDevelopmentStarted && captureBusy.get()) {
                 synchronized (rawCaptureLock) {
                     if (retainedRawReader == null) retainedRawReader = rawReader;
@@ -1440,7 +1183,7 @@ public class CameraActivity extends Activity {
             boolean cameraGranted = checkSelfPermission(Manifest.permission.CAMERA)
                     == PackageManager.PERMISSION_GRANTED;
             if (cameraGranted) {
-                if (previewView != null && previewView.isAttachedToWindow()) openCamera();
+                openCamera();
                 if (Build.VERSION.SDK_INT <= 28
                         && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
                         != PackageManager.PERMISSION_GRANTED) {
