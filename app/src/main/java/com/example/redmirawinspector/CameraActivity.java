@@ -69,6 +69,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 public class CameraActivity extends Activity {
     private static final int CAMERA_PERMISSION = 70;
+    private static final int IMPORT_PHOTO_REQUEST = 71;
     private static final int[] SLIDER_FIELDS = {0, 1, 2, 3, 4, 5, 6, 7};
     private static final String[] SLIDER_NAMES = {
             "Highlight tone", "Shadow tone", "Grain", "Detail",
@@ -263,6 +264,10 @@ public class CameraActivity extends Activity {
         photosButton.setOnClickListener(v ->
                 startActivity(new android.content.Intent(this, GalleryActivity.class)));
         row.addView(photosButton, weightedButton());
+
+        Button importButton = makeButton("Import");
+        importButton.setOnClickListener(v -> chooseImportPhoto());
+        row.addView(importButton, weightedButton());
         controls.addView(row);
 
         FrameLayout.LayoutParams controlsParams = new FrameLayout.LayoutParams(
@@ -876,6 +881,81 @@ public class CameraActivity extends Activity {
     private int previewRotation() {
         if (frontCamera) return (sensorOrientation + deviceOrientation) % 360;
         return (sensorOrientation - deviceOrientation + 360) % 360;
+    }
+
+    private void chooseImportPhoto() {
+        if (captureBusy.get()) return;
+        android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+        intent.setType("image/jpeg");
+        try {
+            startActivityForResult(intent, IMPORT_PHOTO_REQUEST);
+        } catch (Exception e) {
+            showStatus("Could not open photo picker: " + e.getMessage());
+        }
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode,
+            android.content.Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != IMPORT_PHOTO_REQUEST) return;
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) {
+            showStatus("Photo import cancelled");
+            return;
+        }
+        importAndDevelop(data.getData());
+    }
+
+    private void importAndDevelop(Uri sourceUri) {
+        if (!captureBusy.compareAndSet(false, true)) return;
+        refreshShutterState();
+        final FilmStock film = selectedFilm == null
+                ? new FilmStock("neutral", "Neutral", "No film look") : selectedFilm;
+        final DevelopSettings settings = Prefs.settings(getApplicationContext(), film);
+        final String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
+        showStatus("Importing JPEG for " + film.name + "…");
+        try {
+            processingExecutor.execute(() -> {
+                File importedTemp = null;
+                File developedTemp = null;
+                try {
+                    importedTemp = File.createTempFile("darkroom-import-", ".jpg", getCacheDir());
+                    try (InputStream input = getContentResolver().openInputStream(sourceUri);
+                         FileOutputStream output = new FileOutputStream(importedTemp)) {
+                        if (input == null) throw new IOException("Cannot read selected photo");
+                        byte[] buffer = new byte[128 * 1024];
+                        int count;
+                        while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                        output.flush();
+                    }
+                    if (importedTemp.length() <= 0) throw new IOException("Selected photo is empty");
+
+                    developedTemp = File.createTempFile("darkroom-import-developed-", ".jpg", getCacheDir());
+                    File scratch = new File(getCacheDir(), "darkroom-work");
+                    Pipeline.process(getApplicationContext(), importedTemp, developedTemp, scratch,
+                            film, settings, new Pipeline.Progress() {
+                        private int lastPercent = -1;
+                        @Override public void onStage(String stage, int percent) {
+                            if (percent == lastPercent) return;
+                            lastPercent = percent;
+                            showStatus(film.name + "  •  " + stage + " " + percent + "%");
+                        }
+                        @Override public boolean isCancelled() { return false; }
+                    }, true, false);
+
+                    publishDevelopedPhoto(developedTemp, stamp, film);
+                    finishCapture("Imported and developed photo  •  " + film.name);
+                } catch (Exception e) {
+                    if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+                    finishCapture("Import/development failed — photo not saved: " + e.getMessage());
+                } finally {
+                    if (importedTemp != null && importedTemp.exists()) importedTemp.delete();
+                    if (developedTemp != null && developedTemp.exists()) developedTemp.delete();
+                }
+            });
+        } catch (RuntimeException e) {
+            finishCapture("Could not start photo import: " + e.getMessage());
+        }
     }
 
     private void capturePhoto() {
