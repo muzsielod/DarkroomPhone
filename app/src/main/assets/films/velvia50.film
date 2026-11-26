@@ -1,0 +1,40 @@
+# Priority 5: conservative stock-family profile refinement; creative approximation, not scan-calibrated.
+artwork=velvia50
+order=11
+profileRevision=5
+# Fujifilm Velvia 50 inspired; provisional, not calibrated.
+name=Fujifilm Velvia 50
+description=Rich colour, deep contrast and fine grain
+logo=VEL
+accent=923B8D
+contrast=1.16
+highlightRolloff=12
+black=0.008
+white=1.00
+sat=1.22
+gammaR=0.985
+gammaG=1.00
+gammaB=0.985
+shadowB=0.006
+highR=0.006
+grain=0.16
+grainSize=1
+halation=0
+mixRG=-0.03
+mixGR=-0.02
+satShadow=0.1
+satHigh=-0.05
+grainColor=0.1
+toneToe=0.000
+toneShoulder=0.04
+# Film-specific hue response: small local adjustments, not a global saturation shift.
+hueSatRed=0.050
+hueSatOrange=0.050
+hueSatYellow=0.080
+hueSatGreen=0.120
+hueSatCyan=0.080
+hueSatBlue=0.110
+hueSatPurple=0.060
+hueSatMagenta=0.050
+hueShiftYellow=-1.000
+hueShiftBlue=1.000
