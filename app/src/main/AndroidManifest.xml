@@ -3,7 +3,7 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <application
         android:allowBackup="false"
-        android:label="Redmi RAW Inspector"
+        android:label="Darkroom Phone"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity
             android:name=".RawCaptureActivity"
