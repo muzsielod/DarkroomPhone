@@ -6,6 +6,9 @@
         android:label="Redmi RAW Inspector"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity
+            android:name=".RawCaptureActivity"
+            android:exported="false" />
+        <activity
             android:name=".MainActivity"
             android:exported="true">
             <intent-filter>
