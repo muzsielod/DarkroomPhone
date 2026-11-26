@@ -5,8 +5,8 @@ An Android Camera2 camera app for Redmi devices that applies a selected Darkroom
 ## Camera workflow
 
 - Camera controls stay in portrait orientation while physical device rotation is tracked independently for correctly oriented captured photos.
-- The capture screen shows the live Camera2 preview with no film-look overlay. The selected film is applied only after the shutter captures the image.
-- The **Gallery** button opens the latest developed photo with an Android app chooser. Choose a gallery app; it opens the photo, and gallery apps that support collection browsing can continue through the device's photos.
+- The capture screen shows a live Camera2 preview with no film-look overlay. The preview follows portrait/landscape rotation and is framed to the camera photo's 4:3 aspect ratio, with letterboxing rather than a square crop. The selected film is applied only after capture.
+- The **Gallery** control shows a thumbnail of the latest developed shot. Before the first shot it shows an empty rectangular placeholder. Tapping it opens that photo with an Android app chooser.
 - Choose one of the 30 included film profiles, then open **Adjust** to fine-tune highlight tone, shadow tone, grain, detail, halation, contrast, saturation and highlight roll-off.
 - Adjustments are saved separately for each film. **Reset defaults** restores and saves that film profile's starting values.
 - Select a minimum shutter speed of Auto, 1/30, 1/60, 1/125, 1/250 or 1/500 s. When the selected Camera2 camera advertises manual sensor controls, the app meters with auto exposure, caps the still exposure time at the chosen value, and raises ISO proportionally to compensate. If the required ISO exceeds the sensor's advertised maximum, the app preserves the shutter limit and reports that the ISO limit was reached; the photo may then be darker. Flash can override the minimum-shutter setting. Unsupported cameras remain in Auto exposure.
