@@ -106,6 +106,7 @@ public class CameraActivity extends Activity {
     private volatile boolean rawEnabled = false;
     private final AtomicBoolean rawFallbackStarted = new AtomicBoolean(false);
     private volatile String captureFallbackNote = "";
+    private volatile boolean cameraCapturePending = false;
     private String cameraId;
     private CameraCharacteristics characteristics;
     private Size previewSize;
@@ -632,6 +633,7 @@ public class CameraActivity extends Activity {
                     ByteBuffer buffer = image.getPlanes()[0].getBuffer();
                     byte[] bytes = new byte[buffer.remaining()];
                     buffer.get(bytes);
+                    cameraCapturePending = false;
                     enqueueFilmDevelopment(bytes);
                 } catch (Exception e) {
                     finishCapture("Photo capture failed: " + e.getMessage());
@@ -964,6 +966,7 @@ public class CameraActivity extends Activity {
             return;
         }
         if (!captureBusy.compareAndSet(false, true)) return;
+        cameraCapturePending = true;
         manualShutterIsoCapped = false;
         flashOverrodeMinShutter = false;
         refreshShutterState();
@@ -1077,11 +1080,13 @@ public class CameraActivity extends Activity {
             pendingRawImage = null;
             pendingRawResult = null;
         }
+        cameraCapturePending = false;
         enqueueRawFilmDevelopment(image, result, characteristics, rawCaptureOrientation);
     }
 
     private void captureJpegFallback(String reason) {
         if (!rawFallbackStarted.compareAndSet(false, true)) return;
+        cameraCapturePending = true;
         Image stale = null;
         synchronized (rawCaptureLock) {
             rawDevelopmentStarted = true;
@@ -1332,6 +1337,7 @@ public class CameraActivity extends Activity {
     }
 
     private void finishCapture(String message) {
+        cameraCapturePending = false;
         captureBusy.set(false);
         runOnUiThread(() -> {
             refreshShutterState();
@@ -1364,7 +1370,7 @@ public class CameraActivity extends Activity {
         synchronized (rawCaptureLock) {
             if (pendingRawImage != null) { pendingRawImage.close(); pendingRawImage = null; }
             pendingRawResult = null;
-            if (captureBusy.get() && !rawDevelopmentStarted) {
+            if (cameraCapturePending && !rawDevelopmentStarted) {
                 finishCapture("Capture interrupted before RAW data was received");
             }
         }
