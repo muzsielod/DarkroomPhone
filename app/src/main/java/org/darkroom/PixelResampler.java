@@ -57,6 +57,38 @@ final class PixelResampler {
                 || (long) output.length < (long) outputWidth * outputRows) {
             throw new IllegalArgumentException("Invalid resampling arguments");
         }
+        if (linearLight && sourceWidth == outputWidth * 2
+                && sourceHeight == outputHeight * 2) {
+            for (int oy = outputTop; oy < outputTop + outputRows; oy++) {
+                int sourceY = (oy * 2) - sourceTop;
+                if (sourceY < 0 || sourceY + 1 >= sourceRowCount) {
+                    throw new IllegalArgumentException("Source row window does not cover 2x2 output");
+                }
+                int row0 = sourceY * sourceWidth;
+                int row1 = row0 + sourceWidth;
+                int outputRow = (oy - outputTop) * outputWidth;
+                for (int ox = 0; ox < outputWidth; ox++) {
+                    int sx = ox * 2;
+                    int p0 = source[row0 + sx], p1 = source[row0 + sx + 1];
+                    int p2 = source[row1 + sx], p3 = source[row1 + sx + 1];
+                    int r = LINEAR_TO_SRGB[clamp16((SRGB_TO_LINEAR[(p0 >>> 16) & 255]
+                            + SRGB_TO_LINEAR[(p1 >>> 16) & 255]
+                            + SRGB_TO_LINEAR[(p2 >>> 16) & 255]
+                            + SRGB_TO_LINEAR[(p3 >>> 16) & 255] + 2) / 4)];
+                    int g = LINEAR_TO_SRGB[clamp16((SRGB_TO_LINEAR[(p0 >>> 8) & 255]
+                            + SRGB_TO_LINEAR[(p1 >>> 8) & 255]
+                            + SRGB_TO_LINEAR[(p2 >>> 8) & 255]
+                            + SRGB_TO_LINEAR[(p3 >>> 8) & 255] + 2) / 4)];
+                    int b = LINEAR_TO_SRGB[clamp16((SRGB_TO_LINEAR[p0 & 255]
+                            + SRGB_TO_LINEAR[p1 & 255]
+                            + SRGB_TO_LINEAR[p2 & 255]
+                            + SRGB_TO_LINEAR[p3 & 255] + 2) / 4)];
+                    output[outputRow + ox] = 0xff000000 | (r << 16) | (g << 8) | b;
+                }
+            }
+            return;
+        }
+
         double xScale = sourceWidth / (double) outputWidth;
         double yScale = sourceHeight / (double) outputHeight;
 
