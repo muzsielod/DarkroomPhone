@@ -130,10 +130,25 @@ public class Pipeline {
                     }
                 }
             };
-            PixelSource output = fullRes ? decoded : new ResampledPixelSource(decoded,
-                PixelResampler.halfDimension(sourceWidth), PixelResampler.halfDimension(sourceHeight));
+            // The Redmi's 200 MP JPEG mode produces 16,320 x 12,240 pixels. Develop
+            // those files at half width and half height (about 50 MP) to keep memory and
+            // processing time bounded. This is a true 2x2 area reduction, averaged in linear
+            // light; it is distinct from the ordinary half-total-pixel export mode.
+            boolean highResolutionSource = (long) sourceWidth * sourceHeight >= 150_000_000L;
+            PixelSource output;
+            if (highResolutionSource) {
+                output = new ResampledPixelSource(decoded,
+                        Math.max(1, (sourceWidth + 1) / 2),
+                        Math.max(1, (sourceHeight + 1) / 2), true);
+            } else if (fullRes) {
+                output = decoded;
+            } else {
+                output = new ResampledPixelSource(decoded,
+                        PixelResampler.halfDimension(sourceWidth),
+                        PixelResampler.halfDimension(sourceHeight));
+            }
             developRows(context, src, out, scratchDir, st, s, p, seed, dateImprint,
-                processingPauses(fullRes), output);
+                processingPauses(fullRes && !highResolutionSource), output);
         } finally {
             dec.recycle();
         }
@@ -154,9 +169,14 @@ public class Pipeline {
     private static final class ResampledPixelSource implements PixelSource {
         private final PixelSource source;
         private final int width, height;
+        private final boolean linearLight;
         private int[] sourceRows = new int[0];
 
         ResampledPixelSource(PixelSource source, int width, int height) {
+            this(source, width, height, false);
+        }
+
+        ResampledPixelSource(PixelSource source, int width, int height, boolean linearLight) {
             if (source == null || width <= 0 || height <= 0
                     || width > source.width() || height > source.height()) {
                 throw new IllegalArgumentException("Invalid resampled image dimensions");
@@ -164,6 +184,7 @@ public class Pipeline {
             this.source = source;
             this.width = width;
             this.height = height;
+            this.linearLight = linearLight;
         }
         public int width() { return width; }
         public int height() { return height; }
@@ -181,8 +202,13 @@ public class Pipeline {
             int neededPixels = source.width() * neededRows;
             if (sourceRows.length < neededPixels) sourceRows = new int[neededPixels];
             source.readRows(sourceTop, neededRows, sourceRows);
-            PixelResampler.resampleRows(sourceRows, source.width(), source.height(), sourceTop,
-                neededRows, pixels, width, top, rows, height);
+            if (linearLight) {
+                PixelResampler.resampleRowsLinear(sourceRows, source.width(), source.height(), sourceTop,
+                        neededRows, pixels, width, top, rows, height);
+            } else {
+                PixelResampler.resampleRows(sourceRows, source.width(), source.height(), sourceTop,
+                        neededRows, pixels, width, top, rows, height);
+            }
         }
     }
 
