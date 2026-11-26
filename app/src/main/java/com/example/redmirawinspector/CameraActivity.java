@@ -9,6 +9,7 @@ import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Matrix;
+import android.graphics.RectF;
 import android.graphics.ImageFormat;
 import android.hardware.camera2.CameraAccessException;
 import android.hardware.camera2.CameraCaptureSession;
@@ -22,6 +23,7 @@ import android.hardware.camera2.TotalCaptureResult;
 import android.hardware.camera2.params.StreamConfigurationMap;
 import android.media.Image;
 import android.media.ImageReader;
+import android.graphics.SurfaceTexture;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -34,6 +36,7 @@ import android.util.Size;
 import android.view.Gravity;
 import android.view.OrientationEventListener;
 import android.view.Surface;
+import android.view.TextureView;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -86,6 +89,9 @@ public class CameraActivity extends Activity {
     private Button adjustButton;
     private Button shutterSpeedButton;
     private Button galleryButton;
+    private TextureView previewView;
+    private Surface previewSurface;
+    private Size previewSize;
     private int captureMode = CAPTURE_MODE_NORMAL;
     private Uri pendingHighResUri;
 
@@ -181,16 +187,24 @@ public class CameraActivity extends Activity {
         root.setBackgroundColor(0xff080808);
         FrameLayout pictureArea = new FrameLayout(this);
         pictureArea.setBackgroundColor(0xff101010);
-        ImageView picture = new ImageView(this);
-        picture.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        pictureArea.addView(picture, new FrameLayout.LayoutParams(-1, -1));
-        TextView galleryHint = new TextView(this);
-        galleryHint.setText("TAP TO OPEN GALLERY");
-        galleryHint.setTextColor(0xffdddddd);
-        galleryHint.setTextSize(13);
-        galleryHint.setGravity(Gravity.CENTER);
-        pictureArea.addView(galleryHint, new FrameLayout.LayoutParams(-1, -1));
-        pictureArea.setOnClickListener(v -> openGalleryChooser());
+        previewView = new TextureView(this);
+        previewView.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
+            @Override public void onSurfaceTextureAvailable(SurfaceTexture surface, int width, int height) {
+                if (camera != null && session == null) createCaptureSession();
+            }
+            @Override public void onSurfaceTextureSizeChanged(SurfaceTexture surface, int width, int height) {
+                configurePreviewTransform(width, height);
+            }
+            @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture surface) {
+                if (previewSurface != null) {
+                    previewSurface.release();
+                    previewSurface = null;
+                }
+                return true;
+            }
+            @Override public void onSurfaceTextureUpdated(SurfaceTexture surface) { }
+        });
+        pictureArea.addView(previewView, new FrameLayout.LayoutParams(-1, -1));
         root.addView(pictureArea, new LinearLayout.LayoutParams(-1, 0, 1f));
         LinearLayout controls = new LinearLayout(this);
         controls.setOrientation(LinearLayout.VERTICAL);
@@ -244,14 +258,40 @@ public class CameraActivity extends Activity {
     }
 
     private void openGalleryChooser() {
-        android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_GET_CONTENT);
-        intent.setType("image/*");
-        intent.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+        Uri latestPhoto = findLatestDevelopedPhoto();
+        if (latestPhoto == null) {
+            showStatus("No developed photos yet. Capture a photo first.");
+            return;
+        }
+        android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_VIEW);
+        intent.setDataAndType(latestPhoto, "image/jpeg");
+        intent.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
         try {
-            startActivity(android.content.Intent.createChooser(intent, "Choose gallery app"));
+            startActivity(android.content.Intent.createChooser(intent, "Open photo with"));
         } catch (Exception e) {
             showStatus("No gallery app is available: " + e.getMessage());
         }
+    }
+
+    private Uri findLatestDevelopedPhoto() {
+        String[] projection = {MediaStore.Images.Media._ID};
+        String selection = null;
+        String[] selectionArgs = null;
+        if (Build.VERSION.SDK_INT >= 29) {
+            selection = MediaStore.Images.Media.RELATIVE_PATH + "=?";
+            selectionArgs = new String[]{"DCIM/Darkroom Phone/"};
+        }
+        try (android.database.Cursor cursor = getContentResolver().query(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI, projection, selection, selectionArgs,
+                MediaStore.Images.Media.DATE_ADDED + " DESC")) {
+            if (cursor != null && cursor.moveToFirst()) {
+                long id = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID));
+                return Uri.withAppendedPath(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, Long.toString(id));
+            }
+        } catch (Exception e) {
+            showStatus("Could not find saved photos: " + e.getMessage());
+        }
+        return null;
     }
 
     private void updateCaptureModeStatus() {
@@ -567,6 +607,8 @@ super.onDestroy();
             if (map == null) throw new CameraAccessException(CameraAccessException.CAMERA_ERROR);
 Size[] jpegSizes = map.getOutputSizes(ImageFormat.JPEG);
             Size jpegSize = choosePhotoSize(jpegSizes);
+            Size[] previewSizes = map.getOutputSizes(SurfaceTexture.class);
+            previewSize = choosePreviewSize(previewSizes);
 
             if (jpegReader != null) jpegReader.close();
 jpegReader = ImageReader.newInstance(jpegSize.getWidth(), jpegSize.getHeight(),
@@ -639,6 +681,48 @@ lastAutoExposureNs = 0;
         return best;
     }
 
+    private Size choosePreviewSize(Size[] sizes) {
+        if (sizes == null || sizes.length == 0) return new Size(1280, 720);
+        int viewWidth = Math.max(1, previewView.getWidth());
+        int viewHeight = Math.max(1, previewView.getHeight());
+        double targetRatio = Math.max(viewWidth, viewHeight) / (double) Math.min(viewWidth, viewHeight);
+        Size best = sizes[0];
+        double bestScore = Double.MAX_VALUE;
+        for (Size size : sizes) {
+            double ratio = Math.max(size.getWidth(), size.getHeight())
+                    / (double) Math.min(size.getWidth(), size.getHeight());
+            double score = Math.abs(ratio - targetRatio)
+                    + ((long) size.getWidth() * size.getHeight() > 1920L * 1080L ? 0.15 : 0.0);
+            if (score < bestScore) { best = size; bestScore = score; }
+        }
+        return best;
+    }
+
+    private void configurePreviewTransform(int viewWidth, int viewHeight) {
+        if (previewView == null || previewSize == null || viewWidth == 0 || viewHeight == 0) return;
+        int rotation = getWindowManager().getDefaultDisplay().getRotation();
+        int displayDegrees = rotation == Surface.ROTATION_90 ? 90
+                : rotation == Surface.ROTATION_180 ? 180
+                : rotation == Surface.ROTATION_270 ? 270 : 0;
+        int relativeRotation = frontCamera
+                ? (sensorOrientation + displayDegrees) % 360
+                : (sensorOrientation - displayDegrees + 360) % 360;
+        Matrix matrix = new Matrix();
+        RectF viewRect = new RectF(0, 0, viewWidth, viewHeight);
+        boolean rotated = relativeRotation == 90 || relativeRotation == 270;
+        RectF bufferRect = rotated
+                ? new RectF(0, 0, previewSize.getHeight(), previewSize.getWidth())
+                : new RectF(0, 0, previewSize.getWidth(), previewSize.getHeight());
+        float centerX = viewRect.centerX(), centerY = viewRect.centerY();
+        bufferRect.offset(centerX - bufferRect.centerX(), centerY - bufferRect.centerY());
+        matrix.setRectToRect(viewRect, bufferRect, Matrix.ScaleToFit.FILL);
+        float scale = Math.max(viewHeight / (float) (rotated ? previewSize.getWidth() : previewSize.getHeight()),
+                viewWidth / (float) (rotated ? previewSize.getHeight() : previewSize.getWidth()));
+        matrix.postScale(scale, scale, centerX, centerY);
+        if (relativeRotation != 0) matrix.postRotate(relativeRotation, centerX, centerY);
+        previewView.setTransform(matrix);
+    }
+
     private String findCameraId(boolean wantFront) throws CameraAccessException {
         for (String id : cameraManager.getCameraIdList()) {
             Integer facing = cameraManager.getCameraCharacteristics(id).get(CameraCharacteristics.LENS_FACING);
@@ -649,9 +733,17 @@ lastAutoExposureNs = 0;
     }
 
     private void createCaptureSession() {
-        if (camera == null || jpegReader == null) return;
+        if (camera == null || jpegReader == null || previewView == null || !previewView.isAvailable()) return;
         try {
+            SurfaceTexture texture = previewView.getSurfaceTexture();
+            if (texture == null) return;
+            if (previewSize == null) previewSize = new Size(1280, 720);
+            texture.setDefaultBufferSize(previewSize.getWidth(), previewSize.getHeight());
+            if (previewSurface != null) previewSurface.release();
+            previewSurface = new Surface(texture);
+            configurePreviewTransform(previewView.getWidth(), previewView.getHeight());
             List<Surface> outputs = new ArrayList<>();
+            outputs.add(previewSurface);
             outputs.add(jpegReader.getSurface());
             if (rawReader != null) outputs.add(rawReader.getSurface());
             camera.createCaptureSession(outputs, new CameraCaptureSession.StateCallback() {
@@ -661,7 +753,27 @@ lastAutoExposureNs = 0;
                         return;
                     }
                     session = configured;
-                    showStatus(rawEnabled ? "Ready • RAW capture" : "Ready • JPEG capture");
+                    try {
+                        CaptureRequest.Builder previewRequest = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
+                        previewRequest.addTarget(previewSurface);
+                        previewRequest.set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO);
+                        previewRequest.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
+                        previewRequest.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON);
+                        configured.setRepeatingRequest(previewRequest.build(), new CameraCaptureSession.CaptureCallback() {
+                            @Override public void onCaptureCompleted(CameraCaptureSession s,
+                                    CaptureRequest request, TotalCaptureResult result) {
+                                Long exposure = result.get(CaptureResult.SENSOR_EXPOSURE_TIME);
+                                Integer sensitivity = result.get(CaptureResult.SENSOR_SENSITIVITY);
+                                if (exposure != null && exposure > 0 && sensitivity != null && sensitivity > 0) {
+                                    lastAutoExposureNs = exposure;
+                                    lastAutoSensitivity = sensitivity;
+                                }
+                            }
+                        }, cameraHandler);
+                        showStatus(rawEnabled ? "Ready • RAW capture" : "Ready • JPEG capture");
+                    } catch (Exception e) {
+                        showStatus("Preview could not start: " + e.getMessage());
+                    }
                 }
 
                 @Override public void onConfigureFailed(CameraCaptureSession failed) {
@@ -1200,6 +1312,7 @@ if (useRaw) {
     private void closeCamera() {
         opening = false;
         if (session != null) { session.close(); session = null; }
+        if (previewSurface != null) { previewSurface.release(); previewSurface = null; }
         if (camera != null) { camera.close(); camera = null; }
         if (jpegReader != null) { jpegReader.close(); jpegReader = null; }
 if (rawReader != null) {
