@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.content.ContentValues;
 import android.content.ClipboardManager;
 import android.content.ClipData;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.ImageFormat;
 import android.hardware.camera2.*;
@@ -24,6 +25,8 @@ import java.util.*;
 
 public class RawCaptureActivity extends Activity {
     private static final int CAMERA_PERMISSION = 52;
+    private static final int EXPORT_LOG_REQUEST = 53;
+    private String pendingExportText;
     private TextView status;
     private CameraManager manager;
     private HandlerThread thread;
@@ -59,6 +62,10 @@ public class RawCaptureActivity extends Activity {
         copy.setText("Copy diagnostics");
         copy.setOnClickListener(v -> copyDiagnostics());
         root.addView(copy);
+        Button export = new Button(this);
+        export.setText("Export diagnostics as .txt");
+        export.setOnClickListener(v -> exportDiagnostics());
+        root.addView(export);
         Button close = new Button(this);
         close.setText("Back to inspector");
         close.setOnClickListener(v -> finish());
@@ -84,6 +91,43 @@ public class RawCaptureActivity extends Activity {
         }
         clipboard.setPrimaryClip(ClipData.newPlainText("RedmiRawInspector diagnostics", diagnostics));
         Toast.makeText(this, "Diagnostics copied. Paste them into this chat.", Toast.LENGTH_LONG).show();
+    }
+
+    private void exportDiagnostics() {
+        pendingExportText = status.getText().toString();
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("text/plain");
+        intent.putExtra(Intent.EXTRA_TITLE,
+            "RedmiRawInspector_diagnostics_" +
+            new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date()) + ".txt");
+        try {
+            startActivityForResult(intent, EXPORT_LOG_REQUEST);
+        } catch (Exception e) {
+            Toast.makeText(this, "Could not open file picker: " + e.getMessage(),
+                Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != EXPORT_LOG_REQUEST) return;
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) {
+            Toast.makeText(this, "Log export cancelled.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        try (OutputStream stream = getContentResolver().openOutputStream(data.getData())) {
+            if (stream == null) throw new Exception("Could not open the selected file.");
+            stream.write((pendingExportText == null ? "" : pendingExportText)
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            Toast.makeText(this, "Diagnostics .txt file exported successfully.",
+                Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "Log export failed: " + e.getMessage(),
+                Toast.LENGTH_LONG).show();
+        } finally {
+            pendingExportText = null;
+        }
     }
 
     private void beginCapture() {
