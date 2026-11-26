@@ -292,8 +292,9 @@ public class CameraActivity extends Activity {
             galleryButton.setContentDescription("No photos yet");
             return;
         }
-        BitmapFactory.Options bounds = new BitmapFactory.Options();
-        bounds.inJustDecodeBounds = true;
+        try {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
         try (InputStream boundsInput = getContentResolver().openInputStream(photoUri)) {
             if (boundsInput == null) throw new IOException("Photo cannot be opened");
             BitmapFactory.decodeStream(boundsInput, null, bounds);
