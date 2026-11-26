@@ -171,7 +171,10 @@ public class CameraActivity extends Activity {
                 if (previewView != null) {
                     // The activity remains portrait-locked so controls stay put.
                     // Rotate only the preview surface and swap its measured bounds.
-                    previewView.setRotation(!landscape ? 0f : (rounded == 90 ? 90f : 270f));
+                    // OrientationEventListener reports 90 when the phone's top
+                    // edge points left; the preview must rotate counter-clockwise
+                    // to keep the image aligned with that physical orientation.
+                    previewView.setRotation(!landscape ? 0f : (rounded == 90 ? 270f : 90f));
                     if (previewView.isAvailable()) {
                         configurePreviewTransform(previewView.getWidth(), previewView.getHeight());
                     }
