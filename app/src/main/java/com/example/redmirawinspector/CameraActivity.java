@@ -2,6 +2,8 @@ package com.example.redmirawinspector;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.pm.PackageManager;
 import android.graphics.ImageFormat;
@@ -18,6 +20,7 @@ import android.media.ImageReader;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.provider.MediaStore;
@@ -29,15 +32,29 @@ import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-import android.widget.Toast;
 
+import org.darkroom.DevelopSettings;
+import org.darkroom.FilmCatalog;
+import org.darkroom.FilmStock;
+import org.darkroom.Pipeline;
+import org.darkroom.Prefs;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public class CameraActivity extends Activity {
     private static final int CAMERA_PERMISSION = 70;
@@ -45,6 +62,8 @@ public class CameraActivity extends Activity {
     private TextureView preview;
     private TextView status;
     private Button flashButton;
+    private Button shutterButton;
+    private Button filmButton;
     private CameraManager cameraManager;
     private HandlerThread cameraThread;
     private Handler cameraHandler;
@@ -52,6 +71,7 @@ public class CameraActivity extends Activity {
     private CameraCaptureSession session;
     private CaptureRequest.Builder previewBuilder;
     private ImageReader imageReader;
+    private Surface previewSurface;
     private String cameraId;
     private CameraCharacteristics characteristics;
     private Size previewSize;
@@ -60,12 +80,34 @@ public class CameraActivity extends Activity {
     private boolean opening = false;
     private int sensorOrientation = 0;
 
+    private final AtomicBoolean captureBusy = new AtomicBoolean(false);
+    private final ExecutorService processingExecutor = Executors.newSingleThreadExecutor();
+    private List<FilmStock> filmStocks = new ArrayList<>();
+    private FilmStock selectedFilm;
+
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         cameraManager = (CameraManager) getSystemService(CAMERA_SERVICE);
+        try {
+            filmStocks = FilmCatalog.all(getApplicationContext());
+            selectedFilm = Prefs.stock(getApplicationContext());
+        } catch (RuntimeException e) {
+            selectedFilm = new FilmStock("neutral", "Neutral", "No film look");
+            filmStocks.clear();
+            filmStocks.add(selectedFilm);
+        }
         buildInterface();
+
+        List<String> permissions = new ArrayList<>();
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{Manifest.permission.CAMERA}, CAMERA_PERMISSION);
+            permissions.add(Manifest.permission.CAMERA);
+        }
+        if (Build.VERSION.SDK_INT <= 28
+                && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            permissions.add(Manifest.permission.WRITE_EXTERNAL_STORAGE);
+        }
+        if (!permissions.isEmpty()) {
+            requestPermissions(permissions.toArray(new String[0]), CAMERA_PERMISSION);
         }
     }
 
@@ -89,6 +131,10 @@ public class CameraActivity extends Activity {
         status.setGravity(Gravity.CENTER);
         controls.addView(status, new LinearLayout.LayoutParams(-1, -2));
 
+        filmButton = makeButton("Film: " + selectedFilm.name);
+        filmButton.setOnClickListener(v -> chooseFilm());
+        controls.addView(filmButton, new LinearLayout.LayoutParams(-1, -2));
+
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER);
         flashButton = makeButton("Flash off");
@@ -98,13 +144,14 @@ public class CameraActivity extends Activity {
         });
         row.addView(flashButton, weightedButton());
 
-        Button shutter = makeButton("●");
-        shutter.setTextSize(30);
-        shutter.setOnClickListener(v -> capturePhoto());
-        row.addView(shutter, weightedButton());
+        shutterButton = makeButton("●");
+        shutterButton.setTextSize(30);
+        shutterButton.setOnClickListener(v -> capturePhoto());
+        row.addView(shutterButton, weightedButton());
 
         Button switchCamera = makeButton("Flip");
         switchCamera.setOnClickListener(v -> {
+            if (captureBusy.get()) return;
             frontCamera = !frontCamera;
             closeCamera();
             if (preview.isAvailable()) openCamera();
@@ -121,6 +168,33 @@ public class CameraActivity extends Activity {
                 -1, -2, Gravity.BOTTOM);
         root.addView(controls, controlsParams);
         setContentView(root);
+    }
+
+    private void chooseFilm() {
+        if (captureBusy.get() || filmStocks.isEmpty()) return;
+        String[] names = new String[filmStocks.size()];
+        int selected = 0;
+        for (int i = 0; i < filmStocks.size(); i++) {
+            FilmStock film = filmStocks.get(i);
+            names[i] = film.name + (film.description.isEmpty() ? "" : "\n" + film.description);
+            if (selectedFilm != null && selectedFilm.id.equals(film.id)) selected = i;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Choose film look")
+                .setSingleChoiceItems(names, selected, (dialog, which) -> {
+                    FilmStock film = filmStocks.get(which);
+                    try {
+                        Prefs.setStock(getApplicationContext(), film.id);
+                        selectedFilm = film;
+                        filmButton.setText("Film: " + film.name);
+                        showStatus("Film selected: " + film.name);
+                    } catch (RuntimeException e) {
+                        showStatus("Could not save film choice: " + e.getMessage());
+                    }
+                    dialog.dismiss();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     private Button makeButton(String label) {
@@ -157,6 +231,11 @@ public class CameraActivity extends Activity {
         closeCamera();
         stopCameraThread();
         super.onPause();
+    }
+
+    @Override protected void onDestroy() {
+        processingExecutor.shutdown();
+        super.onDestroy();
     }
 
     private void startCameraThread() {
@@ -198,9 +277,16 @@ public class CameraActivity extends Activity {
                 Image image = null;
                 try {
                     image = reader.acquireNextImage();
-                    if (image != null) saveImage(image);
+                    if (image == null) {
+                        finishCapture("No image received from camera");
+                        return;
+                    }
+                    ByteBuffer buffer = image.getPlanes()[0].getBuffer();
+                    byte[] bytes = new byte[buffer.remaining()];
+                    buffer.get(bytes);
+                    enqueueFilmDevelopment(bytes);
                 } catch (Exception e) {
-                    showStatus("Photo save failed: " + e.getMessage());
+                    finishCapture("Photo capture failed: " + e.getMessage());
                 } finally {
                     if (image != null) image.close();
                 }
@@ -269,7 +355,7 @@ public class CameraActivity extends Activity {
         try {
             SurfaceTexture texture = preview.getSurfaceTexture();
             texture.setDefaultBufferSize(previewSize.getWidth(), previewSize.getHeight());
-            Surface previewSurface = new Surface(texture);
+            previewSurface = new Surface(texture);
             previewBuilder = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
             previewBuilder.addTarget(previewSurface);
             camera.createCaptureSession(Arrays.asList(previewSurface, imageReader.getSurface()),
@@ -301,6 +387,8 @@ public class CameraActivity extends Activity {
             showStatus("Camera is not ready");
             return;
         }
+        if (!captureBusy.compareAndSet(false, true)) return;
+        refreshShutterState();
         try {
             CaptureRequest.Builder still = camera.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE);
             still.addTarget(imageReader.getSurface());
@@ -324,10 +412,14 @@ public class CameraActivity extends Activity {
                         }
                     } catch (CameraAccessException ignored) { }
                 }
+                @Override public void onCaptureFailed(CameraCaptureSession s, CaptureRequest request,
+                        android.hardware.camera2.CaptureFailure failure) {
+                    finishCapture("Camera capture failed");
+                }
             }, cameraHandler);
             showStatus("Capturing…");
         } catch (CameraAccessException e) {
-            showStatus("Capture failed: " + e.getMessage());
+            finishCapture("Capture failed: " + e.getMessage());
         }
     }
 
@@ -344,34 +436,114 @@ public class CameraActivity extends Activity {
         return (sensorOrientation - degrees + 360) % 360;
     }
 
-    private void saveImage(Image image) throws IOException {
-        ByteBuffer buffer = image.getPlanes()[0].getBuffer();
-        byte[] bytes = new byte[buffer.remaining()];
-        buffer.get(bytes);
-        String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
+    private void enqueueFilmDevelopment(byte[] jpegBytes) {
+        final FilmStock film = selectedFilm == null
+                ? new FilmStock("neutral", "Neutral", "No film look") : selectedFilm;
+        final String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
+        showStatus("Developing with " + film.name + "…");
+
+        try {
+            processingExecutor.execute(() -> {
+                File originalTemp = null;
+                File developedTemp = null;
+                try {
+                    originalTemp = File.createTempFile("darkroom-capture-", ".jpg", getCacheDir());
+                    try (FileOutputStream out = new FileOutputStream(originalTemp)) {
+                        out.write(jpegBytes);
+                        out.flush();
+                    } finally {
+                        Arrays.fill(jpegBytes, (byte) 0);
+                    }
+
+                    developedTemp = File.createTempFile("darkroom-developed-", ".jpg", getCacheDir());
+                    File scratch = new File(getCacheDir(), "darkroom-work");
+                    DevelopSettings settings = Prefs.settings(getApplicationContext(), film);
+                    Pipeline.process(getApplicationContext(), originalTemp, developedTemp, scratch,
+                            film, settings, new Pipeline.Progress() {
+                        private int lastPercent = -1;
+                        @Override public void onStage(String stage, int percent) {
+                            if (percent == lastPercent) return;
+                            lastPercent = percent;
+                            showStatus(film.name + "  •  " + stage + " " + percent + "%");
+                        }
+                        @Override public boolean isCancelled() { return false; }
+                    }, true, false);
+
+                    publishDevelopedPhoto(developedTemp, stamp, film);
+                    finishCapture("Saved developed photo  •  " + film.name);
+                } catch (Exception e) {
+                    finishCapture("Development failed — photo not saved: " + e.getMessage());
+                } finally {
+                    if (originalTemp != null && originalTemp.exists()) originalTemp.delete();
+                    if (developedTemp != null && developedTemp.exists()) developedTemp.delete();
+                }
+            });
+        } catch (RuntimeException e) {
+            Arrays.fill(jpegBytes, (byte) 0);
+            finishCapture("Could not start film processing: " + e.getMessage());
+        }
+    }
+
+    private Uri publishDevelopedPhoto(File developed, String stamp, FilmStock film) throws IOException {
+        ContentResolver resolver = getContentResolver();
+        String safeFilmId = film.id.replaceAll("[^A-Za-z0-9_-]", "");
+        String fileName = "DRK_" + stamp + "_" + safeFilmId + ".jpg";
         ContentValues values = new ContentValues();
-        values.put(MediaStore.Images.Media.DISPLAY_NAME, "DRK_" + stamp + ".jpg");
+        values.put(MediaStore.Images.Media.DISPLAY_NAME, fileName);
+        values.put(MediaStore.Images.Media.TITLE, fileName);
         values.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
+
+        File legacyFile = null;
         if (Build.VERSION.SDK_INT >= 29) {
             values.put(MediaStore.Images.Media.RELATIVE_PATH, "DCIM/Darkroom Phone");
             values.put(MediaStore.Images.Media.IS_PENDING, 1);
+        } else {
+            File directory = new File(Environment.getExternalStoragePublicDirectory(
+                    Environment.DIRECTORY_DCIM), "Darkroom Phone");
+            if (!directory.exists() && !directory.mkdirs()) {
+                throw new IOException("Cannot create DCIM/Darkroom Phone");
+            }
+            legacyFile = new File(directory, fileName);
+            values.put(MediaStore.Images.Media.DATA, legacyFile.getAbsolutePath());
         }
-        Uri uri = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+
+        Uri uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
         if (uri == null) throw new IOException("MediaStore did not create an image");
-        try (OutputStream out = getContentResolver().openOutputStream(uri)) {
-            if (out == null) throw new IOException("Cannot open image output");
-            out.write(bytes);
-            out.flush();
-        } catch (IOException e) {
-            getContentResolver().delete(uri, null, null);
-            throw e;
+        try {
+            try (InputStream in = new FileInputStream(developed);
+                 OutputStream out = resolver.openOutputStream(uri)) {
+                if (out == null) throw new IOException("Cannot open final photo output");
+                byte[] buffer = new byte[64 * 1024];
+                int count;
+                while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
+                out.flush();
+            }
+            if (Build.VERSION.SDK_INT >= 29) {
+                ContentValues ready = new ContentValues();
+                ready.put(MediaStore.Images.Media.IS_PENDING, 0);
+                if (resolver.update(uri, ready, null, null) <= 0) {
+                    throw new IOException("Could not publish developed photo");
+                }
+            }
+            return uri;
+        } catch (IOException | RuntimeException e) {
+            resolver.delete(uri, null, null);
+            if (legacyFile != null && legacyFile.exists()) legacyFile.delete();
+            if (e instanceof IOException) throw (IOException) e;
+            throw new IOException("Could not save developed photo: " + e.getMessage(), e);
         }
-        if (Build.VERSION.SDK_INT >= 29) {
-            ContentValues ready = new ContentValues();
-            ready.put(MediaStore.Images.Media.IS_PENDING, 0);
-            getContentResolver().update(uri, ready, null, null);
-        }
-        runOnUiThread(() -> showStatus("Saved photo to DCIM/Darkroom Phone"));
+    }
+
+    private void finishCapture(String message) {
+        captureBusy.set(false);
+        runOnUiThread(() -> {
+            refreshShutterState();
+            showStatus(message);
+        });
+    }
+
+    private void refreshShutterState() {
+        if (shutterButton != null) shutterButton.setEnabled(!captureBusy.get());
     }
 
     private void closeCamera() {
@@ -379,6 +551,10 @@ public class CameraActivity extends Activity {
         if (session != null) { session.close(); session = null; }
         if (camera != null) { camera.close(); camera = null; }
         if (imageReader != null) { imageReader.close(); imageReader = null; }
+        if (previewSurface != null) {
+            previewSurface.release();
+            previewSurface = null;
+        }
     }
 
     private void showStatus(String message) {
@@ -390,8 +566,15 @@ public class CameraActivity extends Activity {
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(requestCode, permissions, results);
         if (requestCode == CAMERA_PERMISSION) {
-            if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
+            boolean cameraGranted = checkSelfPermission(Manifest.permission.CAMERA)
+                    == PackageManager.PERMISSION_GRANTED;
+            if (cameraGranted) {
                 if (preview != null && preview.isAvailable()) openCamera();
+                if (Build.VERSION.SDK_INT <= 28
+                        && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                        != PackageManager.PERMISSION_GRANTED) {
+                    showStatus("Storage permission is required to save photos on this Android version");
+                }
             } else {
                 showStatus("Camera permission is required");
             }
