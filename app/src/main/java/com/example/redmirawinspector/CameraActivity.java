@@ -925,6 +925,13 @@ public class CameraActivity extends Activity {
                     if (useRaw) {
                         synchronized (rawCaptureLock) { pendingRawResult = result; }
                         tryStartRawDevelopment();
+                        cameraHandler.postDelayed(() -> {
+                            boolean waiting;
+                            synchronized (rawCaptureLock) { waiting = !rawDevelopmentStarted; }
+                            if (captureBusy.get() && waiting) {
+                                captureJpegFallback("Timed out waiting for the RAW image");
+                            }
+                        }, 10000);
                     }
                 }
                 @Override public void onCaptureFailed(CameraCaptureSession s, CaptureRequest request,
@@ -1037,8 +1044,14 @@ public class CameraActivity extends Activity {
                     dngTemp = File.createTempFile("darkroom-raw-", ".dng", getCacheDir());
                     try (FileOutputStream output = new FileOutputStream(dngTemp)) {
                         DngCreator creator = new DngCreator(captureCharacteristics, result);
-                        try { creator.writeImage(output, rawImage); }
-                        finally { creator.close(); }
+                        int rotation = jpegOrientation();
+                        int exifOrientation = rotation == 90 ? 6 : rotation == 180 ? 3 : rotation == 270 ? 8 : 1;
+                        try {
+                            creator.setOrientation(exifOrientation);
+                            creator.writeImage(output, rawImage);
+                        } finally {
+                            creator.close();
+                        }
                         output.flush();
                     } finally {
                         rawImage.close();
