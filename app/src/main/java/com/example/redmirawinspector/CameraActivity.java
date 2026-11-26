@@ -96,6 +96,7 @@ public class CameraActivity extends Activity {
     private ImageReader jpegReader;
     private ImageReader yuvReader;
     private ImageReader rawReader;
+    private ImageReader retainedRawReader;
     private final Object rawCaptureLock = new Object();
     private Image pendingRawImage;
     private TotalCaptureResult pendingRawResult;
@@ -1097,6 +1098,7 @@ public class CameraActivity extends Activity {
                     captureJpegFallback("RAW development failed: " + e.getMessage());
                 } finally {
                     try { rawImage.close(); } catch (Exception ignored) { }
+                    releaseRetainedRawReader();
                     if (dngTemp != null && dngTemp.exists()) dngTemp.delete();
                     if (decodedJpeg != null && decodedJpeg.exists()) decodedJpeg.delete();
                     if (developedTemp != null && developedTemp.exists()) developedTemp.delete();
@@ -1104,8 +1106,18 @@ public class CameraActivity extends Activity {
             });
         } catch (RuntimeException e) {
             rawImage.close();
+            releaseRetainedRawReader();
             captureJpegFallback("Could not start RAW development: " + e.getMessage());
         }
+    }
+
+    private void releaseRetainedRawReader() {
+        ImageReader reader;
+        synchronized (rawCaptureLock) {
+            reader = retainedRawReader;
+            retainedRawReader = null;
+        }
+        if (reader != null) reader.close();
     }
 
     private boolean applyMinimumShutter(CaptureRequest.Builder request) {
@@ -1257,7 +1269,17 @@ public class CameraActivity extends Activity {
         if (camera != null) { camera.close(); camera = null; }
         if (jpegReader != null) { jpegReader.close(); jpegReader = null; }
         if (yuvReader != null) { yuvReader.close(); yuvReader = null; }
-        if (rawReader != null) { rawReader.close(); rawReader = null; }
+        if (rawReader != null) {
+            if (rawDevelopmentStarted && captureBusy.get()) {
+                synchronized (rawCaptureLock) {
+                    if (retainedRawReader != null) retainedRawReader.close();
+                    retainedRawReader = rawReader;
+                }
+            } else {
+                rawReader.close();
+            }
+            rawReader = null;
+        }
         rawEnabled = false;
         synchronized (rawCaptureLock) {
             if (pendingRawImage != null) { pendingRawImage.close(); pendingRawImage = null; }
