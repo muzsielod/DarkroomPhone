@@ -1410,4 +1410,49 @@ if (rawReader != null) {
             }
         }
     }
+
+    /**
+     * Keeps the preview viewport at the camera photo's 4:3 aspect ratio.
+     * Any unused space is letterboxed instead of cropping the live image.
+     */
+    private static final class AspectRatioFrameLayout extends FrameLayout {
+        AspectRatioFrameLayout(Activity context) {
+            super(context);
+            setClipChildren(true);
+        }
+
+        @Override protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            int width = MeasureSpec.getSize(widthMeasureSpec);
+            int height = MeasureSpec.getSize(heightMeasureSpec);
+            setMeasuredDimension(width, height);
+            boolean portrait = getResources().getConfiguration().orientation
+                    == android.content.res.Configuration.ORIENTATION_PORTRAIT;
+            float targetRatio = portrait ? 3f / 4f : 4f / 3f;
+            int childWidth = width;
+            int childHeight = height;
+            if (height > 0 && width / (float) height > targetRatio) {
+                childWidth = Math.round(height * targetRatio);
+            } else if (width > 0) {
+                childHeight = Math.round(width / targetRatio);
+            }
+            int childWidthSpec = MeasureSpec.makeMeasureSpec(childWidth, MeasureSpec.EXACTLY);
+            int childHeightSpec = MeasureSpec.makeMeasureSpec(childHeight, MeasureSpec.EXACTLY);
+            for (int i = 0; i < getChildCount(); i++) {
+                getChildAt(i).measure(childWidthSpec, childHeightSpec);
+            }
+        }
+
+        @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+            int width = right - left;
+            int height = bottom - top;
+            for (int i = 0; i < getChildCount(); i++) {
+                android.view.View child = getChildAt(i);
+                int childWidth = child.getMeasuredWidth();
+                int childHeight = child.getMeasuredHeight();
+                int childLeft = (width - childWidth) / 2;
+                int childTop = (height - childHeight) / 2;
+                child.layout(childLeft, childTop, childLeft + childWidth, childTop + childHeight);
+            }
+        }
+    }
 }
