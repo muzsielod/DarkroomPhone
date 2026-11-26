@@ -40,6 +40,9 @@ public class RawCaptureActivity extends Activity {
     private TotalCaptureResult result;
     private Image pendingImage;
     private boolean busy = false;
+    private boolean experimentalRun = false;
+    private boolean experimentSummaryWritten = false;
+    private final StringBuilder experimentLog = new StringBuilder();
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -68,6 +71,10 @@ public class RawCaptureActivity extends Activity {
         copy.setText("Copy diagnostics");
         copy.setOnClickListener(v -> copyDiagnostics());
         root.addView(copy);
+        Button copyExperiment = new Button(this);
+        copyExperiment.setText("Copy relevant experiment results");
+        copyExperiment.setOnClickListener(v -> copyExperimentResults());
+        root.addView(copyExperiment);
         Button export = new Button(this);
         export.setText("Export diagnostics as .txt");
         export.setOnClickListener(v -> exportDiagnostics());
@@ -100,12 +107,16 @@ public class RawCaptureActivity extends Activity {
     }
 
     private void exportDiagnostics() {
-        pendingExportText = status.getText().toString();
+        launchTextExport(status.getText().toString(), "RedmiRawInspector_diagnostics_");
+    }
+
+    private void launchTextExport(String content, String prefix) {
+        pendingExportText = content;
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("text/plain");
         intent.putExtra(Intent.EXTRA_TITLE,
-            "RedmiRawInspector_diagnostics_" +
+            prefix +
             new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date()) + ".txt");
         try {
             startActivityForResult(intent, EXPORT_LOG_REQUEST);
@@ -138,10 +149,35 @@ public class RawCaptureActivity extends Activity {
 
     private static final String IDEAL_RAW_KEY_NAME = "org.codeaurora.qcamera3.sessionParameters.EnableIdealRAW";
 
+    private synchronized void recordExperiment(String line) {
+        if (!experimentalRun) return;
+        experimentLog.append(line).append("\n");
+    }
+
+    private synchronized String getExperimentReport() {
+        if (experimentLog.length() == 0) return "No experimental capture has been run in this app session.";
+        return "RELEVANT EXPERIMENT RESULTS\n" + experimentLog.toString();
+    }
+
+    private void copyExperimentResults() {
+        String report = getExperimentReport();
+        ClipboardManager clipboard = (ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+        if (clipboard == null) {
+            Toast.makeText(this, "Clipboard service unavailable.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        clipboard.setPrimaryClip(ClipData.newPlainText("RAW experiment results", report));
+        Toast.makeText(this, "Relevant experiment results copied.", Toast.LENGTH_LONG).show();
+    }
+
     private void beginCapture() { beginCapture(false); }
 
     private void beginCapture(boolean idealRawTest) {
         if (busy) return;
+        experimentalRun = idealRawTest;
+        experimentSummaryWritten = false;
+        synchronized (this) { experimentLog.setLength(0); }
+        if (idealRawTest) recordExperiment("Test: Qualcomm EnableIdealRAW experimental capture");
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.CAMERA},CAMERA_PERMISSION);
             return;
@@ -159,10 +195,15 @@ public class RawCaptureActivity extends Activity {
             log("Camera ID: "+rearId+". Inspecting advertised HP3 modes and Xiaomi metadata…");
             final CaptureRequest.Key<Byte> idealRawKey = idealRawTest ? findIdealRawRequestKey(characteristics) : null;
             if (idealRawTest && idealRawKey == null) {
+                recordExperiment("EnableIdealRAW key: NOT ADVERTISED; test aborted.");
                 log("IDEAL RAW TEST NOT RUN: EnableIdealRAW was not found in the advertised capture-request keys.");
                 return;
             }
-            if (idealRawTest) log("EXPERIMENT: EnableIdealRAW = 1 (byte). This is an opt-in test; baseline capture remains unchanged.");
+            if (idealRawTest) {
+                recordExperiment("EnableIdealRAW key: found in advertised capture-request keys.");
+                recordExperiment("Requested value: byte 1.");
+                log("EXPERIMENT: EnableIdealRAW = 1 (byte). This is an opt-in test; baseline capture remains unchanged.");
+            }
             dumpMetadataKeys("CHARACTERISTICS", characteristics.getKeys(), characteristics);
             dumpAvailableRequestKeys(characteristics);
             StreamConfigurationMap map = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
@@ -197,20 +238,26 @@ public class RawCaptureActivity extends Activity {
                         CameraCaptureSession.StateCallback sessionCallback = new CameraCaptureSession.StateCallback() {
                             @Override public void onConfigured(CameraCaptureSession configured) {
                                 session=configured;
+                                if (idealRawTest) recordExperiment("Camera session: onConfigured received.");
                                 try {
                                     CaptureRequest.Builder request=camera.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE);
                                     request.addTarget(reader.getSurface());
                                     request.set(CaptureRequest.CONTROL_MODE,CaptureRequest.CONTROL_MODE_AUTO);
                                     request.set(CaptureRequest.CONTROL_AE_MODE,CaptureRequest.CONTROL_AE_MODE_ON);
-                                    if (idealRawTest) request.set(idealRawKey, (byte) 1);
+                                    if (idealRawTest) {
+                                        request.set(idealRawKey, (byte) 1);
+                                        recordExperiment("Capture request: EnableIdealRAW=1 set without a Java exception.");
+                                    }
                                     configured.capture(request.build(),new CameraCaptureSession.CaptureCallback() {
                                         @Override public void onCaptureCompleted(CameraCaptureSession s,CaptureRequest q,TotalCaptureResult metadata) {
                                             result=metadata;
+                                            if (idealRawTest) recordRelevantCaptureMetadata(metadata);
                                             dumpMetadataKeys("CAPTURE RESULT", metadata.getKeys(), metadata);
                                             log("Capture metadata received; waiting for RAW pixels…");
                                             writeIfReady();
                                         }
                                         @Override public void onCaptureFailed(CameraCaptureSession s,CaptureRequest q,CaptureFailure failure) {
+                                            if (idealRawTest) recordExperiment("Capture callback: FAILED; Camera2 reason=" + failure.getReason());
                                             log("Capture failed. Camera2 reason code: "+failure.getReason());
                                             finishCapture();
                                         }
@@ -218,6 +265,7 @@ public class RawCaptureActivity extends Activity {
                                 } catch(Exception e) { log("Could not submit RAW request: "+e); finishCapture(); }
                             }
                             @Override public void onConfigureFailed(CameraCaptureSession failed) {
+                                if (idealRawTest) recordExperiment("Camera session: onConfigureFailed; HAL rejected session configuration.");
                                 log("Camera HAL rejected the RAW capture session configuration for "+sizeText(selected)+".");
                                 finishCapture();
                             }
@@ -232,9 +280,12 @@ public class RawCaptureActivity extends Activity {
                                     handler::post,
                                     sessionCallback);
                                 config.setSessionParameters(sessionParameters.build());
+                                recordExperiment("Session parameters: EnableIdealRAW=1 inserted into SessionConfiguration.");
                                 camera.createCaptureSession(config);
+                                recordExperiment("Session creation: request submitted; awaiting HAL onConfigured callback.");
                                 log("EnableIdealRAW=1 supplied as a session parameter and capture-request value.");
                             } catch (Exception e) {
+                                recordExperiment("Session setup ERROR: " + e.getClass().getSimpleName() + ": " + e.getMessage());
                                 log("IDEAL RAW SESSION TEST FAILED before capture: " + e.getClass().getSimpleName() + ": " + e.getMessage());
                                 finishCapture();
                             }
@@ -252,6 +303,7 @@ public class RawCaptureActivity extends Activity {
                 }
             },handler);
         } catch(Exception e) {
+            if (idealRawTest) recordExperiment("Capture startup ERROR: " + e.getClass().getSimpleName() + ": " + e.getMessage());
             log("RAW capture could not start: "+e.getClass().getSimpleName()+": "+e.getMessage());
             finishCapture();
         }
@@ -367,6 +419,33 @@ public class RawCaptureActivity extends Activity {
         return out.append("] (length=").append(length).append(")").toString();
     }
 
+    private void recordRelevantCaptureMetadata(TotalCaptureResult metadata) {
+        String[] wanted = {
+            "android.sensor.rawBinningFactorUsed",
+            "xiaomi.bokeh.triggerRemosaic",
+            "xiaomi.ai.asd.UltraRawChecker",
+            "xiaomi.operationmode.value",
+            "xiaomi.thirdparty.isThirdParty",
+            "xiaomi.snapshot.cropRegion",
+            "xiaomi.snapshot.physCameraId"
+        };
+        recordExperiment("Capture result metadata (selected fields):");
+        for (CaptureResult.Key<?> key : metadata.getKeys()) {
+            for (String name : wanted) {
+                if (name.equals(key.getName())) {
+                    Object value = getCaptureValue(metadata, key);
+                    recordExperiment("  " + name + " = " + formatValue(value));
+                    break;
+                }
+            }
+        }
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private Object getCaptureValue(CaptureResult metadata, CaptureResult.Key key) {
+        return metadata.get(key);
+    }
+
     private void writeIfReady() {
         if(pendingImage==null || result==null) return;
         Image image=pendingImage; pendingImage=null;
@@ -383,6 +462,7 @@ public class RawCaptureActivity extends Activity {
                 DngCreator dng=new DngCreator(characteristics,result);
                 try { dng.writeImage(stream,image); } finally { dng.close(); }
             }
+            if (experimentalRun) recordExperiment("DNG saved: " + image.getWidth() + " x " + image.getHeight() + " (" + String.format(Locale.US,"%.2f MP",image.getWidth()*(double)image.getHeight()/1_000_000.0) + ").");
             log("DNG SAVED successfully: "+name+
                 "\nActual RAW image dimensions: "+image.getWidth()+" x "+image.getHeight()+
                 " ("+String.format(Locale.US,"%.2f MP",image.getWidth()*(double)image.getHeight()/1_000_000.0)+")"+
@@ -407,6 +487,10 @@ public class RawCaptureActivity extends Activity {
     private void finishCapture() {
         runOnUiThread(() -> {
             busy=false;
+            if (experimentalRun && !experimentSummaryWritten) {
+                experimentSummaryWritten = true;
+                status.append("\n\n==============================\n" + getExperimentReport() + "\n==============================\n");
+            }
             try { if(pendingImage!=null) { pendingImage.close(); pendingImage=null; } } catch(Exception ignored) {}
             try { if(session!=null) { session.close(); session=null; } } catch(Exception ignored) {}
             try { if(camera!=null) { camera.close(); camera=null; } } catch(Exception ignored) {}
