@@ -1,0 +1,47 @@
+# Priority 5: conservative stock-family profile refinement; creative approximation, not scan-calibrated.
+artwork=lomo800
+order=14
+profileRevision=5
+# Lomography Color Negative 800 inspired; provisional, not calibrated.
+name=Lomography Color Negative 800
+description=Warm, rich colour and visible grain
+logo=L8
+accent=CE8950
+contrast=1.06
+highlightRolloff=27
+black=0.02
+white=0.99
+sat=1.08
+gammaR=0.97
+gammaG=0.995
+gammaB=1.03
+shadowR=0.004
+shadowB=0.008
+highR=0.012
+highG=0.005
+highB=-0.008
+grain=0.60
+grainSize=2
+halation=0.28
+halationRadius=0.038
+halationR=1.0
+halationG=0.3
+halationB=0.15
+halationThreshold=0.64
+halationSoftness=0.23
+halationBloom=0.45
+mixBR=0.03
+mixGB=0.03
+satHigh=-0.1
+grainColor=0.55
+toneToe=0.014
+toneShoulder=0.28
+# Film-specific hue response: small local adjustments, not a global saturation shift.
+hueSatRed=0.030
+hueSatOrange=0.080
+hueSatYellow=0.050
+hueSatGreen=0.030
+hueSatCyan=-0.020
+hueSatBlue=0.010
+hueShiftOrange=1.000
+hueShiftYellow=-1.000
