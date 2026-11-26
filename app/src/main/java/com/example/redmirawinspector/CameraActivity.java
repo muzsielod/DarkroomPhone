@@ -725,8 +725,9 @@ public class CameraActivity extends Activity {
                 previewFrameBusy.set(false);
                 return;
             }
-            int width = image.getWidth();
-            int height = image.getHeight();
+            Rect crop = image.getCropRect();
+            int width = crop.width();
+            int height = crop.height();
             int[] rgb = convertYuvToRgb(image);
             image.close();
             image = null;
