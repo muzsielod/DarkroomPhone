@@ -67,9 +67,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 public class CameraActivity extends Activity {
     private static final int CAMERA_PERMISSION = 70;
-    private static final int IMPORT_PHOTO_REQUEST = 71;
-    private static final int IMPORT_MODE_NORMAL = 0;
-    private static final int IMPORT_MODE_HIGH_RES = 1;
+    private static final int HIGH_RES_CAPTURE_REQUEST = 72;
+    private static final int CAPTURE_MODE_NORMAL = 0;
+    private static final int CAPTURE_MODE_HIGH_RES = 1;
     private static final int[] SLIDER_FIELDS = {0, 1, 2, 3, 4, 5, 6, 7};
     private static final String[] SLIDER_NAMES = {
             "Highlight tone", "Shadow tone", "Grain", "Detail",
@@ -86,7 +86,8 @@ public class CameraActivity extends Activity {
     private Button adjustButton;
     private Button shutterSpeedButton;
     private Button galleryButton;
-    private int importMode = IMPORT_MODE_NORMAL;
+    private int captureMode = CAPTURE_MODE_NORMAL;
+    private Uri pendingHighResUri;
 
     private CameraManager cameraManager;
     private HandlerThread cameraThread;
@@ -145,9 +146,9 @@ public class CameraActivity extends Activity {
         }
         minShutterDenominator = getSharedPreferences("camera_controls", MODE_PRIVATE)
                 .getInt("min_shutter_denominator", 0);
-        importMode = getSharedPreferences("camera_controls", MODE_PRIVATE)
-                .getInt("import_mode", IMPORT_MODE_NORMAL);
-        if (importMode != IMPORT_MODE_HIGH_RES) importMode = IMPORT_MODE_NORMAL;
+        captureMode = getSharedPreferences("camera_controls", MODE_PRIVATE)
+                .getInt("capture_mode", CAPTURE_MODE_NORMAL);
+        if (captureMode != CAPTURE_MODE_HIGH_RES) captureMode = CAPTURE_MODE_NORMAL;
         orientationListener = new OrientationEventListener(this) {
             @Override public void onOrientationChanged(int orientation) {
                 if (orientation == ORIENTATION_UNKNOWN) return;
@@ -228,17 +229,17 @@ public class CameraActivity extends Activity {
         root.addView(controls, new LinearLayout.LayoutParams(-1, -2));
         setContentView(root);
         updateShutterSpeedButton();
-        updateImportModeStatus();
+        updateCaptureModeStatus();
     }
 
     private void showSettingsMenu() {
         if (captureBusy.get()) return;
-        String[] options = {"Adjust", "Shutter", "Import"};
+        String[] options = {"Adjust", "Shutter", "Capture Mode"};
         new AlertDialog.Builder(this).setTitle("Settings")
                 .setItems(options, (dialog, which) -> {
                     if (which == 0) showFilmSettings();
                     else if (which == 1) chooseMinimumShutter();
-                    else if (which == 2) chooseImportMode();
+                    else if (which == 2) chooseCaptureMode();
                 }).show();
     }
 
@@ -253,9 +254,9 @@ public class CameraActivity extends Activity {
         }
     }
 
-    private void updateImportModeStatus() {
+    private void updateCaptureModeStatus() {
         if (status != null && !captureBusy.get()) {
-            status.setText("DARKROOM PHONE  •  " + (importMode == IMPORT_MODE_HIGH_RES
+            status.setText("DARKROOM PHONE  •  " + (captureMode == CAPTURE_MODE_HIGH_RES
                     ? "HIGH RES MODE" : "NORMAL MODE"));
         }
     }
@@ -689,127 +690,136 @@ lastAutoExposureNs = 0;
         }
     }
 
-    private String importModeLabel() {
-        return importMode == IMPORT_MODE_HIGH_RES ? "High Res Mode" : "Normal Mode";
-    }
-
-    private void chooseImportMode() {
+    private void chooseCaptureMode() {
         if (captureBusy.get()) return;
-        String[] modes = {"Normal — DNG / RAW", "High Res — 200 MP JPEG to 50 MP"};
+        String[] modes = {"Normal — DNG / RAW", "High Res — Xiaomi 200 MP JPEG to 50 MP"};
         new AlertDialog.Builder(this)
-                .setTitle("Import mode")
-                .setSingleChoiceItems(modes, importMode, (dialog, which) -> {
-                    importMode = which == IMPORT_MODE_HIGH_RES ? IMPORT_MODE_HIGH_RES : IMPORT_MODE_NORMAL;
+                .setTitle("Capture mode")
+                .setSingleChoiceItems(modes, captureMode, (dialog, which) -> {
+                    captureMode = which == CAPTURE_MODE_HIGH_RES
+                            ? CAPTURE_MODE_HIGH_RES : CAPTURE_MODE_NORMAL;
                     getSharedPreferences("camera_controls", MODE_PRIVATE).edit()
-                            .putInt("import_mode", importMode).apply();
+                            .putInt("capture_mode", captureMode).apply();
                     dialog.dismiss();
-                    showStatus(importMode == IMPORT_MODE_NORMAL
-                            ? "Normal mode selected • choose a DNG / RAW file"
-                            : "High Res mode selected • choose a 200 MP JPEG");
-                    chooseImportPhoto();
+                    updateCaptureModeStatus();
+                    showStatus(captureMode == CAPTURE_MODE_NORMAL
+                            ? "Normal mode • Darkroom Phone captures DNG"
+                            : "High Res mode • Xiaomi Camera will capture the JPEG");
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
     }
 
-    private void chooseImportPhoto() {
-        if (captureBusy.get()) return;
-        android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);
-        intent.addCategory(android.content.Intent.CATEGORY_OPENABLE);
-        intent.setType(importMode == IMPORT_MODE_NORMAL ? "image/x-adobe-dng" : "image/jpeg");
+    private void launchXiaomiHighResCamera() {
+        if (!captureBusy.compareAndSet(false, true)) return;
+        refreshShutterState();
+        cameraCapturePending = false;
+        ContentValues values = new ContentValues();
+        String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
+        values.put(MediaStore.Images.Media.DISPLAY_NAME, "DRK_HIRES_SOURCE_" + stamp + ".jpg");
+        values.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
+        if (Build.VERSION.SDK_INT >= 29) {
+            values.put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Darkroom Phone Temp");
+            values.put(MediaStore.Images.Media.IS_PENDING, 1);
+        }
         try {
-            startActivityForResult(intent, IMPORT_PHOTO_REQUEST);
+            pendingHighResUri = getContentResolver().insert(
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+            if (pendingHighResUri == null) throw new IOException("Could not create temporary camera output");
+            android.content.Intent intent = new android.content.Intent(
+                    android.provider.MediaStore.ACTION_IMAGE_CAPTURE);
+            intent.setPackage("com.android.camera");
+            intent.putExtra(MediaStore.EXTRA_OUTPUT, pendingHighResUri);
+            intent.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    | android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            showStatus("Xiaomi Camera • select 200 MP / Ultra HD, then take your photo");
+            startActivityForResult(intent, HIGH_RES_CAPTURE_REQUEST);
         } catch (Exception e) {
-            showStatus("Could not open photo picker: " + e.getMessage());
+            if (pendingHighResUri != null) {
+                getContentResolver().delete(pendingHighResUri, null, null);
+                pendingHighResUri = null;
+            }
+            finishCapture("Could not launch Xiaomi Camera: " + e.getMessage());
         }
     }
 
     @Override protected void onActivityResult(int requestCode, int resultCode,
             android.content.Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != IMPORT_PHOTO_REQUEST) return;
-        if (resultCode != RESULT_OK || data == null || data.getData() == null) {
-            showStatus("Photo import cancelled");
+        if (requestCode != HIGH_RES_CAPTURE_REQUEST) return;
+        Uri source = pendingHighResUri;
+        pendingHighResUri = null;
+        if (resultCode != RESULT_OK || source == null) {
+            if (source != null) getContentResolver().delete(source, null, null);
+            finishCapture("High Res capture cancelled");
             return;
         }
-        importAndDevelop(data.getData());
+        developCapturedHighResJpeg(source);
     }
 
-    private void importAndDevelop(Uri sourceUri) {
-        if (!captureBusy.compareAndSet(false, true)) return;
-        refreshShutterState();
+    private void developCapturedHighResJpeg(Uri sourceUri) {
         final FilmStock film = selectedFilm == null
                 ? new FilmStock("neutral", "Neutral", "No film look") : selectedFilm;
         final DevelopSettings settings = Prefs.settings(getApplicationContext(), film);
         final String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
-        showStatus(importMode == IMPORT_MODE_NORMAL
-                ? "Importing DNG / RAW…"
-                : "Importing high-resolution JPEG…");
+        showStatus("Developing… • importing Xiaomi high-resolution JPEG");
         try {
             processingExecutor.execute(() -> {
-                File importedTemp = null;
+                File sourceTemp = null;
                 File developedTemp = null;
                 try {
-                    importedTemp = File.createTempFile("darkroom-import-",
-                            importMode == IMPORT_MODE_NORMAL ? ".dng" : ".jpg", getCacheDir());
+                    sourceTemp = File.createTempFile("darkroom-hires-source-", ".jpg", getCacheDir());
                     try (InputStream input = getContentResolver().openInputStream(sourceUri);
-                         FileOutputStream output = new FileOutputStream(importedTemp)) {
-                        if (input == null) throw new IOException("Cannot read selected photo");
+                         FileOutputStream output = new FileOutputStream(sourceTemp)) {
+                        if (input == null) throw new IOException("Xiaomi Camera did not provide the captured JPEG");
                         byte[] buffer = new byte[128 * 1024];
                         int count;
                         while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
                         output.flush();
                     }
-                    if (importedTemp.length() <= 0) throw new IOException("Selected photo is empty");
-
-                    File developmentSource = importedTemp;
-                    if (importMode == IMPORT_MODE_NORMAL) {
-                        File decodedRaw = File.createTempFile("darkroom-import-raw-decoded-", ".jpg", getCacheDir());
-                        try {
-                            showStatus("Developing…  •  demosaicing DNG with LibRaw");
-                            RawDngDecoder.decodeToJpeg(importedTemp, decodedRaw);
-                            developmentSource = decodedRaw;
-                        } catch (Exception e) {
-                            decodedRaw.delete();
-                            throw e;
-                        }
+                    BitmapFactory.Options bounds = new BitmapFactory.Options();
+                    bounds.inJustDecodeBounds = true;
+                    BitmapFactory.decodeFile(sourceTemp.getAbsolutePath(), bounds);
+                    long pixels = (long) bounds.outWidth * (long) bounds.outHeight;
+                    if (bounds.outWidth <= 0 || bounds.outHeight <= 0 || pixels < 150_000_000L) {
+                        throw new IOException("Xiaomi Camera returned " + bounds.outWidth + " × "
+                                + bounds.outHeight + " (" + (pixels / 1_000_000L)
+                                + " MP). Select 200 MP / Ultra HD mode and capture again.");
                     }
-                    developedTemp = File.createTempFile("darkroom-import-developed-", ".jpg", getCacheDir());
+                    developedTemp = File.createTempFile("darkroom-hires-developed-", ".jpg", getCacheDir());
                     File scratch = new File(getCacheDir(), "darkroom-work");
-                    final File sourceForDevelopment = developmentSource;
-                    showStatus("Developing…");
-                    Pipeline.process(getApplicationContext(), sourceForDevelopment, developedTemp, scratch,
+                    showStatus("Developing… • downsampling 200 MP to approximately 50 MP");
+                    Pipeline.process(getApplicationContext(), sourceTemp, developedTemp, scratch,
                             film, settings, new Pipeline.Progress() {
                         private int lastPercent = -1;
                         @Override public void onStage(String stage, int percent) {
                             if (percent == lastPercent) return;
                             lastPercent = percent;
-                            showStatus(film.name + "  •  " + stage + " " + percent + "%");
+                            showStatus(film.name + " • " + stage + " " + percent + "%");
                         }
                         @Override public boolean isCancelled() { return false; }
                     }, true, false);
-
                     publishDevelopedPhoto(developedTemp, stamp, film);
-                    finishCapture(importMode == IMPORT_MODE_NORMAL
-                            ? "DNG developed  •  " + film.name
-                            : "High-resolution JPEG developed at approximately 50 MP  •  " + film.name);
+                    finishCapture("High Res photo developed • approximately 50 MP • " + film.name);
                 } catch (Exception e) {
-                    if (e instanceof InterruptedException) Thread.currentThread().interrupt();
-                    finishCapture("Import/development failed — photo not saved: " + e.getMessage());
+                    finishCapture("High Res development failed: " + e.getMessage());
                 } finally {
-                    if (importedTemp != null && importedTemp.exists()) importedTemp.delete();
+                    getContentResolver().delete(sourceUri, null, null);
+                    if (sourceTemp != null && sourceTemp.exists()) sourceTemp.delete();
                     if (developedTemp != null && developedTemp.exists()) developedTemp.delete();
-                    // The decoded RAW intermediate is also temporary; remove any remaining import decode.
-                    File[] leftovers = getCacheDir().listFiles((dir, name) -> name.startsWith("darkroom-import-raw-decoded-"));
-                    if (leftovers != null) for (File file : leftovers) file.delete();
                 }
             });
         } catch (RuntimeException e) {
-            finishCapture("Could not start photo import: " + e.getMessage());
+            getContentResolver().delete(sourceUri, null, null);
+            finishCapture("Could not start High Res development: " + e.getMessage());
         }
     }
 
     private void capturePhoto() {
+        if (captureMode == CAPTURE_MODE_HIGH_RES) {
+            launchXiaomiHighResCamera();
+            return;
+        }
         if (camera == null || session == null || jpegReader == null) {
             showStatus("Camera is not ready");
             return;
