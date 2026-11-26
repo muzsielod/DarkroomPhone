@@ -2,6 +2,8 @@ name: Build Android APK
 
 on:
   workflow_dispatch:
+  push:
+    branches: [ main, feature/raw-dng-capture, feature/hp3-vendor-diagnostics, feature/xiaomi-remosaic-test, feature/darkroom-phone ]
 
 jobs:
   build:
