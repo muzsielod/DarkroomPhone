@@ -157,7 +157,7 @@ public class RawCaptureActivity extends Activity {
 
     private synchronized String getExperimentReport() {
         if (experimentLog.length() == 0) return "No experimental capture has been run in this app session.";
-        return "RELEVANT EXPERIMENT RESULTS\n" + experimentLog.toString();
+        return "----\nRELEVANT EXPERIMENT RESULTS\n----\n" + experimentLog.toString() + "----\n";
     }
 
     private void copyExperimentResults() {
@@ -502,7 +502,7 @@ public class RawCaptureActivity extends Activity {
             busy=false;
             if (experimentalRun && !experimentSummaryWritten) {
                 experimentSummaryWritten = true;
-                status.append("\n\n==============================\n" + getExperimentReport() + "\n==============================\n");
+                status.append("\n\n----\n" + getExperimentReport() + "\n----\n");
             }
             try { if(pendingImage!=null) { pendingImage.close(); pendingImage=null; } } catch(Exception ignored) {}
             try { if(session!=null) { session.close(); session=null; } } catch(Exception ignored) {}
