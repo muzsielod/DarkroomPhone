@@ -5,7 +5,7 @@ An Android Camera2 camera app for Redmi devices that applies a selected Darkroom
 ## Camera workflow
 
 - Camera controls stay in portrait orientation while physical device rotation is tracked independently for correctly oriented captured photos.
-- The live preview is a low-resolution YUV stream processed with the same Darkroom film-look engine used for final development. It is an approximation of the final image, not a pixel-identical proof; full-resolution processing and JPEG encoding can differ slightly.
+- There is no live camera preview. The large picture area opens the selected gallery/photo app.
 - Choose one of the 30 included film profiles, then open **Adjust** to fine-tune highlight tone, shadow tone, grain, detail, halation, contrast, saturation and highlight roll-off.
 - Adjustments are saved separately for each film. **Reset defaults** restores and saves that film profile's starting values.
 - Select a minimum shutter speed of Auto, 1/30, 1/60, 1/125, 1/250 or 1/500 s. When the selected Camera2 camera advertises manual sensor controls, the app meters with auto exposure, caps the still exposure time at the chosen value, and raises ISO proportionally to compensate. If the required ISO exceeds the sensor's advertised maximum, the app preserves the shutter limit and reports that the ISO limit was reached; the photo may then be darker. Flash can override the minimum-shutter setting. Unsupported cameras remain in Auto exposure.
@@ -13,15 +13,17 @@ An Android Camera2 camera app for Redmi devices that applies a selected Darkroom
 - If RAW capture, DNG writing or LibRaw decoding fails, the app explicitly captures a JPEG fallback and reports that fallback in the status message. Front-camera capture and cameras without a usable RAW stream use JPEG.
 - The shutter control is disabled during capture and development so that captures are processed one at a time.
 
-## Import and high-resolution JPEG processing
+## Capture modes
 
-Use **Import** to choose a JPEG from the Android photo picker. This lets you develop a high-resolution JPEG made by Xiaomi's stock camera even though that proprietary capture mode is not exposed through standard third-party Camera2.
+Choose **Capture Mode** in Settings. Normal is the default: Darkroom Phone captures a DNG through Camera2 where RAW is available, then demosaics and develops it with the selected film. High Res launches Xiaomi's stock Camera app with a temporary output JPEG. In Xiaomi Camera, select **200 MP / Ultra HD** and take the photo; Darkroom Phone then receives the JPEG, verifies that it is at least 150 MP, downsamples it to approximately 50 MP and applies the selected film. The mode choice is remembered between launches.
 
-For source JPEGs of at least 150 MP, the processing pipeline automatically reduces each dimension by 2 using strip-based 2×2 area resampling in linear light. For the tested 16,320 × 12,240 Xiaomi JPEG, the developed output is 8,160 × 6,120 (about 49.94 MP). This is a true 75% reduction in total pixel count, not the existing half-total-pixel export mode.
+The 200 MP mode selection itself is not controlled by a public Android API, so the user must select 200 MP / Ultra HD in Xiaomi Camera. If the stock camera returns a normal-resolution JPEG, Darkroom Phone rejects it rather than treating it as a High Res capture.
+
+For source JPEGs of at least 150 MP, the processing pipeline reduces each dimension by 2 using strip-based 2×2 area resampling in linear light. For the tested 16,320 × 12,240 Xiaomi JPEG, the developed output is 8,160 × 6,120 (about 49.94 MP). This is a true 75% reduction in total pixel count, not the existing half-total-pixel export mode.
 
 ## Save behavior
 
-1. Capture using RAW where available, or choose a JPEG through **Import**.
+1. Capture using the selected mode: Camera2 DNG in Normal, or Xiaomi Camera JPEG in High Res.
 2. Keep the DNG, decoded intermediate and/or imported source temporarily in the app's private cache.
 3. Develop on a background worker. Standard RAW decoding currently produces an 8-bit sRGB intermediate before the film pipeline; a full 16-bit/float RAW-to-film pipeline remains future work.
 4. Save only the developed JPEG to `DCIM/Darkroom Phone`.
@@ -31,9 +33,7 @@ An unprocessed source image is not added to the gallery. If development or final
 
 ## Camera resolution and current limits
 
-The app uses standard Camera2 streams, not Xiaomi's private stock-camera capture path. On the tested Redmi Note 14 Pro+ 5G firmware, the rear camera advertises 4080 × 3060 RAW_SENSOR (about 12.48 MP), with no 50 MP RAW stream or public ultra-high-resolution sensor capability. The app therefore does **not** capture 50 MP RAW or 200 MP JPEG itself.
-
-The stock camera's 200 MP JPEG can be imported and developed to about 50 MP using the linear-light resampler described above. Accessing Xiaomi's proprietary 200 MP capture mode directly from Darkroom Phone requires separate vendor-HAL research.
+The Normal mode uses standard Camera2 streams. On the tested Redmi Note 14 Pro+ 5G firmware, the rear camera advertises 4080 × 3060 RAW_SENSOR (about 12.48 MP), with no 50 MP RAW stream or public ultra-high-resolution sensor capability. High Res therefore delegates capture to Xiaomi's stock Camera app; Darkroom Phone does not claim to control the vendor's 200 MP mode selection.
 
 ## Build
 
