@@ -1,7 +1,7 @@
 diff --git a/jni/libraw/libraw.c b/jni/libraw/libraw.c
 --- a/jni/libraw/libraw.c
 +++ b/jni/libraw/libraw.c
-@@ -235,7 +235,7 @@
+@@ -235,6 +235,6 @@
  		for(y=0;y<image->height;y++){
  			for(x=0;x<image->width;x++){
  				int pos=(x+y*image->width)*3;
