@@ -238,7 +238,7 @@ public class Pipeline {
             byte[] exif = JpegExif.create(glowFile, comment, W, H);
             target = openOutput(context, tmp);
             fo = new BufferedOutputStream(target.stream, 1 << 16);
-            JpegWriter jw = new JpegWriter(fo, W, H, 92, comment, exif);
+            JpegWriter jw = new JpegWriter(fo, W, H, 95, comment, exif);
             writeDevelopedRows(source, look, imprint, jw, p, pauseCount);
 
             p.onStage("Saving", 97);
@@ -308,7 +308,6 @@ public class Pipeline {
         OutputStream stream = null;
         JpegWriter jpegWriter = null;
         LinearDngWriter dngWriter = null;
-        Heif10Writer heifWriter = null;
         try {
             FilmLook16 look = new FilmLook16(stock, settings, seed, width, height);
             if (look.wantsGlow()) {
@@ -322,10 +321,7 @@ public class Pipeline {
             if (OutputFormat.JPEG.equals(outputFormat)) {
                 byte[] exif = JpegExif.createEmpty(sourceComment, width, height);
                 stream = new BufferedOutputStream(new FileOutputStream(tmp), 1 << 16);
-                jpegWriter = new JpegWriter(stream, width, height, 92, sourceComment, exif);
-            } else if (OutputFormat.HEIF_10.equals(outputFormat)) {
-                progress.onStage("Preparing HEVC Main 10 encoder", 7);
-                heifWriter = new Heif10Writer(tmp, width, height);
+                jpegWriter = new JpegWriter(stream, width, height, 95, sourceComment, exif);
             } else if (OutputFormat.LINEAR_DNG.equals(outputFormat)) {
                 stream = new BufferedOutputStream(new FileOutputStream(tmp), 1 << 16);
                 dngWriter = new LinearDngWriter(stream, width, height,
@@ -376,8 +372,7 @@ public class Pipeline {
                     jpegWriter.writeRows(outputArgb, 0, width, rows);
                 } else {
                     look.processToRgb16(input, width, inputRows, row - top, rows, outputRgb16, row);
-                    if (heifWriter != null) heifWriter.writeRows(outputRgb16, 0, rows, row);
-                    else dngWriter.writeRows(outputRgb16, 0, rows, row);
+                    dngWriter.writeRows(outputRgb16, 0, rows, row);
                 }
 
                 checkCancelled(progress);
@@ -390,9 +385,6 @@ public class Pipeline {
             checkCancelled(progress);
             if (jpegWriter != null) {
                 jpegWriter.finish();
-            } else if (heifWriter != null) {
-                heifWriter.finish();
-                heifWriter.verifyOutput(tmp);
             } else {
                 dngWriter.finish();
             }
@@ -404,14 +396,10 @@ public class Pipeline {
             }
             if (!directOutput) copyOutput(context, tmp, out, progress);
             progress.onStage("Saving", 100);
-        } catch (IOException | InterruptedException | RuntimeException | Error e) {
-            if (heifWriter != null) Heif10Writer.recordPipelineFailure(e);
-            throw e;
         } finally {
             if (stream != null) {
                 try { stream.close(); } catch (IOException ignored) { }
             }
-            if (heifWriter != null) heifWriter.close();
             if (!directOutput && tmp.exists()) tmp.delete();
         }
     }
