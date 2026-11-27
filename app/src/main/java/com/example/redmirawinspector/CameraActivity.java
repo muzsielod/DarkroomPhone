@@ -168,9 +168,11 @@ public class CameraActivity extends Activity {
                 deviceOrientation = rounded;
                 boolean landscape = rounded == 90 || rounded == 270;
                 if (pictureArea != null) pictureArea.setPreviewLandscape(landscape);
-                if (previewView != null && previewView.isAvailable()) {
-                    // Apply landscape rotation to the camera-buffer transform,
-                    // not to the TextureView itself. Wait until relayout completes.
+                if (previewView != null) {
+                    // Keep the preview surface aligned with the physical device.
+                    // The view is measured with swapped bounds in landscape; do
+                    // not rotate the camera buffer a second time in its matrix.
+                    previewView.setRotation(!landscape ? 0f : (rounded == 90 ? 270f : 90f));
                     previewView.post(() -> {
                         if (previewView != null && previewView.isAvailable()) {
                             configurePreviewTransform(previewView.getWidth(), previewView.getHeight());
@@ -764,34 +766,17 @@ lastAutoExposureNs = 0;
     private void configurePreviewTransform(int viewWidth, int viewHeight) {
         if (previewView == null || previewSize == null || viewWidth == 0 || viewHeight == 0) return;
 
+        // The TextureView itself is rotated for physical landscape orientation.
+        // Its measured bounds are swapped by AspectRatioFrameLayout, so this
+        // matrix only center-crops the native camera buffer; it must not rotate it.
         float centerX = viewWidth / 2f;
         float centerY = viewHeight / 2f;
+        float scale = Math.max(
+                viewWidth / (float) previewSize.getWidth(),
+                viewHeight / (float) previewSize.getHeight());
+
         Matrix matrix = new Matrix();
-
-        if (deviceOrientation == 90 || deviceOrientation == 270) {
-            // Landscape: map the portrait viewport to the rotated camera buffer,
-            // then center-crop using the Camera2 TextureView transform sequence.
-            RectF viewRect = new RectF(0f, 0f, viewWidth, viewHeight);
-            RectF bufferRect = new RectF(
-                    0f, 0f, previewSize.getHeight(), previewSize.getWidth());
-            bufferRect.offset(
-                    centerX - bufferRect.centerX(),
-                    centerY - bufferRect.centerY());
-
-            matrix.setRectToRect(viewRect, bufferRect, Matrix.ScaleToFit.FILL);
-            float scale = Math.max(
-                    viewHeight / (float) previewSize.getHeight(),
-                    viewWidth / (float) previewSize.getWidth());
-            matrix.postScale(scale, scale, centerX, centerY);
-            matrix.postRotate(deviceOrientation == 90 ? -90f : 90f, centerX, centerY);
-        } else {
-            // Preserve the existing portrait preview path exactly.
-            float scale = Math.max(
-                    viewWidth / (float) previewSize.getWidth(),
-                    viewHeight / (float) previewSize.getHeight());
-            matrix.setScale(scale, scale, centerX, centerY);
-        }
-
+        matrix.setScale(scale, scale, centerX, centerY);
         previewView.setTransform(matrix);
     }
 
@@ -1456,13 +1441,14 @@ if (rawReader != null) {
             int height = MeasureSpec.getSize(heightMeasureSpec);
             setMeasuredDimension(width, height);
 
-            // Keep the TextureView inside the preview viewport. In landscape,
-            // rotate only the camera-buffer content in configurePreviewTransform().
+            // Rotate the TextureView around its centre in landscape. Its unrotated
+            // measured bounds must be swapped so the rotated visual bounds exactly
+            // match the portrait-locked preview viewport.
             int childWidth;
             int childHeight;
             if (previewLandscape) {
-                childWidth = width;
-                childHeight = height;
+                childWidth = height;
+                childHeight = width;
             } else {
                 float targetRatio = 3f / 4f;
                 childWidth = width;
