@@ -22,7 +22,7 @@ public final class Libraw {
     public static native int getOrientation();
     public static native int getColors();
     public static native int[] getPixels8();
-    public static native long getPixels16();
+    public static native short[] getPixels16();
     public static native float[] getDaylightMultiplier();
     public static native float[] getWhitebalanceMultiplier();
     public static native float[] getCamRgb();

@@ -8,3 +8,56 @@ diff --git a/jni/libraw/libraw.c b/jni/libraw/libraw.c
 -				image8[x+y*image->width]=	0xff000000 | (image->data[pos]<<16) | (image->data[pos+1]<<8) | (image->data[pos+2]);
 +				image8[x+y*image->width]=	0xff000000 | (((unsigned char)image->data[pos])<<16) | (((unsigned char)image->data[pos+1])<<8) | ((unsigned char)image->data[pos+2]);
  			}
+
+diff --git a/jni/libraw/libraw.c b/jni/libraw/libraw.c
+--- a/jni/libraw/libraw.c
++++ b/jni/libraw/libraw.c
+@@ -9,7 +9,6 @@
+ 
+ libraw_data_t* librawData=NULL;
+ libraw_processed_image_t* image=NULL;
+-char* image16=NULL;
+ void segfault_sigaction(int signal, siginfo_t *si, void *arg)
+ {
+ 	__android_log_print(ANDROID_LOG_INFO,"libraw","Caught segfault at address %p\n", si->si_addr);
+@@ -249,20 +248,29 @@
+-JNIEXPORT jlong JNICALL Java_com_tssystems_Libraw_getPixels16(JNIEnv * env, jobject obj){
++JNIEXPORT jshortArray JNICALL Java_com_tssystems_Libraw_getPixels16(JNIEnv * env, jobject obj){
+ 	int error;
+ 	image=decode(&error);
+-	__android_log_print(ANDROID_LOG_INFO,"libraw","decode result %d data_size %d",error,image->data_size);
+-	if(image!=NULL && image->data_size){
+-		__android_log_print(ANDROID_LOG_INFO,"libraw","image length %d",image->data_size);
+-		libraw_recycle(librawData);
+-		librawData=NULL;
+-		image16=malloc(image->data_size);
+-		if(image16==NULL){
+-			__android_log_print(ANDROID_LOG_INFO,"libraw","getPixels16 oom");
+-			return 0;
+-		}
+-		__android_log_print(ANDROID_LOG_INFO,"libraw","allocated memory");
+-		memcpy(image16,image->data,image->data_size);
+-		__android_log_print(ANDROID_LOG_INFO,"libraw","copied pointer");
+-		return (jlong)image16;
++	if(image==NULL){
++		__android_log_print(ANDROID_LOG_INFO,"libraw","getPixels16 decode failed %d",error);
++		return NULL;
+ 	}
+-	return 0;
++	if(image->type!=LIBRAW_IMAGE_BITMAP || image->bits!=16 || image->colors!=3){
++		__android_log_print(ANDROID_LOG_INFO,"libraw","getPixels16 unexpected format type=%d bits=%d colors=%d",
++			image->type,image->bits,image->colors);
++		return NULL;
++	}
++	size_t sample_count=(size_t)image->width*(size_t)image->height*3u;
++	size_t expected_bytes=sample_count*sizeof(jshort);
++	if(sample_count>(size_t)INT_MAX || image->data_size!=expected_bytes){
++		__android_log_print(ANDROID_LOG_INFO,"libraw","getPixels16 invalid buffer size %u expected %zu",
++			image->data_size,expected_bytes);
++		return NULL;
++	}
++	jshortArray output=(*env)->NewShortArray(env,(jsize)sample_count);
++	if(output==NULL) return NULL;
++	(*env)->SetShortArrayRegion(env,output,0,(jsize)sample_count,(const jshort*)image->data);
++	return output;
+ }
