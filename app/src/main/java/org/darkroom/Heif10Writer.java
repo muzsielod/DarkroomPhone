@@ -161,12 +161,23 @@ public final class Heif10Writer implements AutoCloseable {
                 decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
             });
 
+            // ImageDecoder may return a 10-bit/wide-gamut bitmap whose native
+            // pixel-read path is not accepted by Bitmap.getPixel/getPixels on some
+            // vendor Android builds. Normalize to ordinary software ARGB_8888 before
+            // inspecting pixels; this is verification only and does not alter output.
+            Bitmap argbBitmap = bitmap.copy(Bitmap.Config.ARGB_8888, false);
+            if (argbBitmap == null) {
+                throw new IOException("Android decoded HEIF but could not convert its bitmap to ARGB_8888");
+            }
             int decodedMax = 0;
             long decodedLumaSum = 0;
             long decodedCount = 0;
-            for (int y = 0; y < bitmap.getHeight(); y++) {
-                for (int x = 0; x < bitmap.getWidth(); x++) {
-                    int color = bitmap.getPixel(x, y);
+            try {
+                int bitmapWidth = argbBitmap.getWidth();
+                int bitmapHeight = argbBitmap.getHeight();
+                int[] pixels = new int[Math.multiplyExact(bitmapWidth, bitmapHeight)];
+                argbBitmap.getPixels(pixels, 0, bitmapWidth, 0, 0, bitmapWidth, bitmapHeight);
+                for (int color : pixels) {
                     int r = (color >>> 16) & 0xff;
                     int g = (color >>> 8) & 0xff;
                     int b = color & 0xff;
@@ -174,6 +185,10 @@ public final class Heif10Writer implements AutoCloseable {
                     decodedLumaSum += (77L * r + 150L * g + 29L * b + 128L) >> 8;
                     decodedCount++;
                 }
+            } catch (ArithmeticException e) {
+                throw new IOException("Decoded HEIF bitmap dimensions overflow pixel buffer", e);
+            } finally {
+                argbBitmap.recycle();
             }
 
             double inputMean8 = sampledInputCount == 0
