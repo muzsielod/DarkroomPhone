@@ -256,6 +256,111 @@ public class Pipeline {
         }
     }
 
+    /**
+     * Develop LibRaw's RGB16 sRGB output directly. No Bitmap or JPEG intermediate is made;
+     * FilmLook16 retains 16-bit channel values until completed rows enter the JPEG encoder.
+     */
+    public static synchronized void processRawRgb16(Context context, short[] rgb16,
+            int width, int height, File out, File scratchDir, FilmStock stock,
+            DevelopSettings settings, Progress progress) throws IOException, InterruptedException {
+        if (rgb16 == null || width <= 0 || height <= 0
+                || (long) width * height * 3L != rgb16.length) {
+            throw new IOException("Invalid decoded RGB16 RAW buffer");
+        }
+        if (scratchDir != null) ensureScratchDirectory(scratchDir);
+        checkCancelled(progress);
+        progress.onStage("16-bit RAW film processing", 4);
+        try {
+            developRawRgb16(context, rgb16, width, height, out, scratchDir, stock,
+                    settings, progress, out.getName().hashCode());
+        } catch (OutOfMemoryError e) {
+            throw new MemoryException(e);
+        }
+    }
+
+    private static void developRawRgb16(Context context, short[] rgb16, int width, int height,
+            File out, File scratchDir, FilmStock stock, DevelopSettings settings,
+            Progress progress, int seed) throws IOException, InterruptedException {
+        if (width <= 0 || height <= 0 || width > 65535 || height > 65535) {
+            throw new IOException("Unsupported RGB16 image dimensions");
+        }
+        boolean directOutput = scratchDir == null;
+        File tmp = out;
+        if (!directOutput) {
+            try {
+                tmp = File.createTempFile("darkroom-raw16-", ".jpg", scratchDir);
+            } catch (IOException e) {
+                throw scratchSpaceError(scratchDir, e);
+            }
+        }
+        OutputStream stream = null;
+        OutputTarget target = null;
+        try {
+            FilmLook16 look = new FilmLook16(stock, settings, seed, width, height);
+            if (look.wantsGlow()) {
+                checkCancelled(progress);
+                progress.onStage("16-bit halation", 6);
+                look.setGlowFromSource(rgb16, width, height);
+            }
+            String comment = filmComment(stock, settings, width, height)
+                    + "; source=LibRaw RGB16 sRGB";
+            byte[] exif = JpegExif.createEmpty(comment, width, height);
+            target = openOutput(context, tmp);
+            stream = new BufferedOutputStream(target.stream, 1 << 16);
+            JpegWriter writer = new JpegWriter(stream, width, height, 92, comment, exif);
+
+            int stripRows = Math.max(8, Math.min(32, 100000 / width)) & ~1;
+            short[] input = null;
+            int[] output = null;
+            int row = 0;
+            while (row < height) {
+                checkCancelled(progress);
+                int rows = Math.min(stripRows, height - row);
+                int margin = look.margin();
+                int top = Math.max(0, row - margin);
+                int bottom = Math.min(height, row + rows + margin);
+                int inputRows = bottom - top;
+                try {
+                    int sampleCount = Math.multiplyExact(Math.multiplyExact(width, inputRows), 3);
+                    int outputCount = Math.multiplyExact(width, rows);
+                    if (input == null || input.length < sampleCount) input = new short[sampleCount];
+                    if (output == null || output.length < outputCount) output = new int[outputCount];
+                    int sourceOffset = Math.multiplyExact(Math.multiplyExact(top, width), 3);
+                    System.arraycopy(rgb16, sourceOffset, input, 0, sampleCount);
+                } catch (OutOfMemoryError e) {
+                    if (stripRows <= 8) throw new MemoryException(e);
+                    stripRows = Math.max(8, stripRows / 2) & ~1;
+                    input = null;
+                    output = null;
+                    continue;
+                } catch (ArithmeticException e) {
+                    throw new IOException("RGB16 strip dimensions overflow", e);
+                }
+                look.process(input, width, inputRows, row - top, rows, output, row);
+                checkCancelled(progress);
+                writer.writeRows(output, 0, width, rows);
+                row += rows;
+                progress.onStage("16-bit film look " + width + "x" + height,
+                        10 + (int) ((long) row * 84 / height));
+            }
+
+            progress.onStage("Saving JPEG", 97);
+            checkCancelled(progress);
+            writer.finish();
+            stream.close();
+            stream = null;
+            if (!directOutput) copyOutput(context, tmp, out, progress);
+            target.complete = true;
+            progress.onStage("Saving", 100);
+        } finally {
+            if (stream != null) {
+                try { stream.close(); } catch (IOException ignored) { }
+            }
+            if (!directOutput) tmp.delete();
+            if (target != null) target.cleanup();
+        }
+    }
+
     private static DateImprint prepareDateImprint(Context context, File source, boolean enabled,
             int width, int height) throws IOException {
         if (context == null || !enabled) return null;

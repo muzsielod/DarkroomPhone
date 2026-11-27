@@ -55,6 +55,16 @@ final class JpegExif {
         return encodeExif(image, photo, gps, order);
     }
 
+    /** Create EXIF metadata for an already-orientated LibRaw RGB16 development. */
+    static byte[] createEmpty(String comment, int width, int height) throws IOException {
+        TreeMap<Integer, Entry> image = new TreeMap<Integer, Entry>();
+        TreeMap<Integer, Entry> photo = new TreeMap<Integer, Entry>();
+        TreeMap<Integer, Entry> gps = new TreeMap<Integer, Entry>();
+        ByteOrder order = ByteOrder.LITTLE_ENDIAN;
+        addDevelopedMetadata(image, photo, comment, width, height, order);
+        return encodeExif(image, photo, gps, order);
+    }
+
     private static ByteOrder copySourceMetadata(byte[] sourceExif,
             TreeMap<Integer, Entry> image, TreeMap<Integer, Entry> photo,
             TreeMap<Integer, Entry> gps) throws IOException {

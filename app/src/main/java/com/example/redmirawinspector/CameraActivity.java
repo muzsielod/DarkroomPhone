@@ -1139,7 +1139,6 @@ if (useRaw) {
         try {
             processingExecutor.execute(() -> {
                 File dngTemp = null;
-                File decodedJpeg = null;
                 File developedTemp = null;
                 try {
                     dngTemp = File.createTempFile("darkroom-raw-", ".dng", getCacheDir());
@@ -1158,22 +1157,25 @@ if (useRaw) {
                         rawImage.close();
                     }
 
-                    decodedJpeg = File.createTempFile("darkroom-libraw-", ".jpg", getCacheDir());
-                    showStatus("Demosaicing RAW with LibRaw…");
-                    RawDngDecoder.decodeToJpeg(dngTemp, decodedJpeg);
-
-                    developedTemp = File.createTempFile("darkroom-developed-", ".jpg", getCacheDir());
-                    File scratch = new File(getCacheDir(), "darkroom-work");
-                    Pipeline.process(getApplicationContext(), decodedJpeg, developedTemp, scratch,
-                            film, settings, new Pipeline.Progress() {
-                        private int lastPercent = -1;
-                        @Override public void onStage(String stage, int percent) {
-                            if (percent == lastPercent) return;
-                            lastPercent = percent;
-                            showStatus(film.name + "  •  " + stage + " " + percent + "%");
-                        }
-                        @Override public boolean isCancelled() { return false; }
-                    }, true, false);
+                    showStatus("Demosaicing RAW to 16-bit RGB with LibRaw…");
+                    RawDngDecoder.DecodedRgb16 decoded = RawDngDecoder.decodeToRgb16(dngTemp);
+                    try {
+                        developedTemp = File.createTempFile("darkroom-developed-", ".jpg", getCacheDir());
+                        File scratch = new File(getCacheDir(), "darkroom-work");
+                        Pipeline.processRawRgb16(getApplicationContext(), decoded.pixels,
+                                decoded.width, decoded.height, developedTemp, scratch,
+                                film, settings, new Pipeline.Progress() {
+                            private int lastPercent = -1;
+                            @Override public void onStage(String stage, int percent) {
+                                if (percent == lastPercent) return;
+                                lastPercent = percent;
+                                showStatus(film.name + "  •  " + stage + " " + percent + "%");
+                            }
+                            @Override public boolean isCancelled() { return false; }
+                        });
+                    } finally {
+                        Arrays.fill(decoded.pixels, (short) 0);
+                    }
 
                     publishDevelopedPhoto(developedTemp, stamp, film);
                     String captureNote = flashOverrodeMinShutter
@@ -1186,7 +1188,6 @@ if (useRaw) {
                     try { rawImage.close(); } catch (Exception ignored) { }
                     releaseRetainedRawReader();
                     if (dngTemp != null && dngTemp.exists()) dngTemp.delete();
-                    if (decodedJpeg != null && decodedJpeg.exists()) decodedJpeg.delete();
                     if (developedTemp != null && developedTemp.exists()) developedTemp.delete();
                 }
             });
