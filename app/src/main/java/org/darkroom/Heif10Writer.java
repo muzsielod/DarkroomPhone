@@ -5,6 +5,10 @@
  */
 package org.darkroom;
 
+import android.graphics.Bitmap;
+import android.graphics.ImageDecoder;
+import android.os.Build;
+
 import java.io.File;
 import java.io.IOException;
 
@@ -26,10 +30,22 @@ public final class Heif10Writer implements AutoCloseable {
         NATIVE_AVAILABLE = available;
     }
 
+    private static volatile String lastVerification = "No HEIF output verified in this app session";
+
     private long nativeHandle;
+    private final int width;
+    private final int height;
+    private int sampledInputMax;
+    private long sampledInputSum;
+    private long sampledInputCount;
 
     public static boolean isEncoderAvailable() {
         return NATIVE_AVAILABLE;
+    }
+
+    /** Result of the most recent on-device HEIF decode verification. */
+    public static String getLastVerification() {
+        return lastVerification;
     }
 
     /** x265 has no device-codec size restriction; HEVC dimensions must be even. */
@@ -44,6 +60,12 @@ public final class Heif10Writer implements AutoCloseable {
             throw new IOException("Bundled x265 HEVC Main 10 encoder is unavailable for "
                     + width + "x" + height);
         }
+        this.width = width;
+        this.height = height;
+        sampledInputMax = 0;
+        sampledInputSum = 0;
+        sampledInputCount = 0;
+        lastVerification = "HEIF encoding in progress (" + width + "x" + height + ")";
         nativeHandle = nativeCreate(output.getAbsolutePath(), width, height);
         if (nativeHandle == 0) throw new IOException("Could not initialize x265 HEIF encoder");
     }
@@ -53,6 +75,19 @@ public final class Heif10Writer implements AutoCloseable {
         if (nativeHandle == 0) throw new IOException("HEIF writer is closed");
         if (rgb == null || rows <= 0 || (rows & 1) != 0 || (y0 & 1) != 0 || offset < 0) {
             throw new IOException("Invalid HEIF RGB16 rows");
+        }
+        // Keep a sparse reference sample of the actual developed RGB16 pixels.
+        // The post-encode decoder check uses this to distinguish a black HEIF
+        // result from an intentionally dark source image.
+        int pixels = rows * width;
+        for (int pixel = 0; pixel < pixels; pixel += 32) {
+            int p = offset + pixel * 3;
+            int r = rgb[p] & 0xffff;
+            int g = rgb[p + 1] & 0xffff;
+            int b = rgb[p + 2] & 0xffff;
+            sampledInputMax = Math.max(sampledInputMax, Math.max(r, Math.max(g, b)));
+            sampledInputSum += (long) r + g + b;
+            sampledInputCount += 3;
         }
         String error = nativeWriteRows(nativeHandle, rgb, offset, rows, y0);
         if (error != null) throw new IOException(error);
@@ -69,6 +104,82 @@ public final class Heif10Writer implements AutoCloseable {
             nativeDestroy(handle);
         }
         if (error != null) throw new IOException(error);
+    }
+
+
+    /**
+     * Decode the finished HEIF with Android's own image decoder before publishing it.
+     * This catches the failure mode where libheif/x265 writes a file successfully
+     * but Android decodes its pixels as black.
+     */
+    public void verifyOutput(File output) throws IOException {
+        if (Build.VERSION.SDK_INT < 28) {
+            lastVerification = "SKIPPED: Android ImageDecoder requires API 28+";
+            return;
+        }
+        Bitmap bitmap = null;
+        try {
+            if (output == null || !output.isFile() || output.length() < 128) {
+                throw new IOException("HEIF writer produced a missing or empty file");
+            }
+            ImageDecoder.Source source = ImageDecoder.createSource(output);
+            bitmap = ImageDecoder.decodeBitmap(source, (decoder, info, ignored) -> {
+                int sourceWidth = info.getSize().getWidth();
+                int sourceHeight = info.getSize().getHeight();
+                double scale = Math.min(1.0, 384.0 / Math.max(sourceWidth, sourceHeight));
+                int targetWidth = Math.max(1, (int) Math.round(sourceWidth * scale));
+                int targetHeight = Math.max(1, (int) Math.round(sourceHeight * scale));
+                decoder.setTargetSize(targetWidth, targetHeight);
+                decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+            });
+
+            int decodedMax = 0;
+            long decodedLumaSum = 0;
+            long decodedCount = 0;
+            for (int y = 0; y < bitmap.getHeight(); y++) {
+                for (int x = 0; x < bitmap.getWidth(); x++) {
+                    int color = bitmap.getPixel(x, y);
+                    int r = (color >>> 16) & 0xff;
+                    int g = (color >>> 8) & 0xff;
+                    int b = color & 0xff;
+                    decodedMax = Math.max(decodedMax, Math.max(r, Math.max(g, b)));
+                    decodedLumaSum += (77L * r + 150L * g + 29L * b + 128L) >> 8;
+                    decodedCount++;
+                }
+            }
+
+            double inputMean8 = sampledInputCount == 0
+                    ? 0.0 : sampledInputSum / (double) sampledInputCount / 257.0;
+            double decodedMean = decodedCount == 0
+                    ? 0.0 : decodedLumaSum / (double) decodedCount;
+            String result = String.format(java.util.Locale.US,
+                    "PASSED: %dx%d HEIF decoded to %dx%d; input RGB16 max=%d mean=%.1f/255; decoded max=%d mean=%.2f/255; file=%d bytes",
+                    width, height, bitmap.getWidth(), bitmap.getHeight(),
+                    sampledInputMax, inputMean8, decodedMax, decodedMean, output.length());
+
+            if (sampledInputMax > 2048 && inputMean8 >= 4.0
+                    && decodedMax <= 3 && decodedMean < 0.5) {
+                lastVerification = "FAILED: " + result
+                        + " — decoded image is black although the developed RGB16 input is not";
+                throw new IOException("HEIF post-encode verification decoded a black image "
+                        + "(input RGB16 mean=" + String.format(java.util.Locale.US, "%.1f", inputMean8)
+                        + "/255, decoded mean=" + String.format(java.util.Locale.US, "%.2f", decodedMean)
+                        + "/255, decoded max=" + decodedMax + ")");
+            }
+            lastVerification = result;
+        } catch (IOException e) {
+            if (lastVerification.startsWith("HEIF encoding in progress")) {
+                lastVerification = "FAILED: Android could not verify HEIF output: " + e.getMessage();
+            }
+            throw e;
+        } catch (RuntimeException e) {
+            lastVerification = "FAILED: Android HEIF decode error: "
+                    + e.getClass().getSimpleName() + ": " + e.getMessage();
+            throw new IOException("Android could not decode the generated HEIF: "
+                    + e.getMessage(), e);
+        } finally {
+            if (bitmap != null) bitmap.recycle();
+        }
     }
 
     /** Release native buffers after cancellation or an earlier pipeline failure. */

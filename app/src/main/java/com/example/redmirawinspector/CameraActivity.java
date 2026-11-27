@@ -318,7 +318,7 @@ public class CameraActivity extends Activity {
         out.append("Android: ").append(Build.VERSION.RELEASE).append('\n');
         out.append("SDK: ").append(Build.VERSION.SDK_INT).append('\n');
         out.append("Build ID: ").append(Build.DISPLAY).append('\n');
-        out.append("App version: 1.2 (3)\n");
+        out.append("App version: 1.4 (5)\n");
         out.append("Selected output: ").append(Prefs.outputFormat(getApplicationContext())).append("\n\n");
 
         out.append("[CAMERA / RAW STREAMS]\n");
@@ -369,6 +369,8 @@ public class CameraActivity extends Activity {
         out.append("\n[HEVC ENCODERS]\n");
         out.append("Bundled software HEVC Main 10 encoder (x265): ")
                 .append(Heif10Writer.isEncoderAvailable() ? "available" : "unavailable").append('\n');
+        out.append("Last HEIF post-encode verification: ")
+                .append(Heif10Writer.getLastVerification()).append('\n');
         out.append("Required HEVC Main 10 profile ID: ")
                 .append(MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10).append('\n');
         out.append("P010 color format ID: 54 (0x36)\n");

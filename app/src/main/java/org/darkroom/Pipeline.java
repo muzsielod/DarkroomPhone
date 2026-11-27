@@ -388,9 +388,14 @@ public class Pipeline {
 
             progress.onStage("Writing " + OutputFormat.title(outputFormat), 97);
             checkCancelled(progress);
-            if (jpegWriter != null) jpegWriter.finish();
-            else if (heifWriter != null) heifWriter.finish();
-            else dngWriter.finish();
+            if (jpegWriter != null) {
+                jpegWriter.finish();
+            } else if (heifWriter != null) {
+                heifWriter.finish();
+                heifWriter.verifyOutput(tmp);
+            } else {
+                dngWriter.finish();
+            }
 
             if (stream != null) {
                 stream.flush();
