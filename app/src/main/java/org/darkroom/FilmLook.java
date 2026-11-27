@@ -21,7 +21,7 @@ public class FilmLook {
     private final int[] lutR = new int[256], lutG = new int[256], lutB = new int[256];
     private final boolean bw;
     private final int sat, grainAmt, seed, imgW, imgH, glowAmt, rh;
-    private final GrainField grainMedium, grainCoarse;
+    private final GrainField grainMedium;
     private final int[] grainTone = new int[256];
     private static final int GRAIN_GAIN_CENTER = 80; // covers the three-scale blend at maximum slider strength
     private static final int[] GRAIN_GAIN = makeGrainGainTable();
@@ -73,16 +73,12 @@ public class FilmLook {
         }
         this.highlightTone = s.highlightTone;
         this.shadowTone = s.shadowTone;
-        this.grainAmt = s.grain * 56 / 100; // recalibrated for the normalized three-scale noise blend
+        this.grainAmt = s.grain * 44 / 100; // restrained two-scale grain; lower strength avoids a digital overlay
         if (grainAmt > 0) {
             int mediumCell = grainCellForSize(imgW, imgH, st.grainSize);
-            int coarseCell = Math.min(192, Math.max(mediumCell + 1,
-                (mediumCell * 5 + 1) / 2));
             this.grainMedium = new GrainField(imgW, mediumCell, seed ^ 0x6d2b79f5);
-            this.grainCoarse = new GrainField(imgW, coarseCell, seed ^ 0x1b873593);
         } else {
             this.grainMedium = null;
-            this.grainCoarse = null;
         }
         prepareGrainTone(st);
         this.grainColour = (int) Math.round(256 * st.grainColor);
@@ -569,10 +565,11 @@ public class FilmLook {
         return LINEAR_TO_SRGB[index];
     }
 
-    private static int compositeGrainNoise(int fine, int medium, int coarse) {
-        // Fine emulsion texture dominates, while the correlated medium/coarse fields add
-        // irregular clumping. The 300/256 normalisation preserves the former grain strength.
-        return ((fine * 144 + medium * 76 + coarse * 36) * 300) >> 16;
+    private static int compositeGrainNoise(int fine, int medium) {
+        // Only fine and medium scales are retained. The broad coarse clumps are deliberately
+        // removed; medium grain adds natural local variation without the conspicuous blobs.
+        // Weights sum to 256, keeping the blend's scale predictable.
+        return (fine * 144 + medium * 112) * 300 >> 16;
     }
 
     /**
@@ -586,7 +583,6 @@ public class FilmLook {
             int ri = j + topRows, gy = y0 + j;
             if (grainAmt > 0) {
                 grainMedium.prepareRow(gy);
-                grainCoarse.prepareRow(gy);
             }
             int hwC = (w + 1) >> 1, hrC = (inRows + 1) >> 1;
             int ca = Math.max(0, Math.min(hrC - 1, (ri - 1) >> 1)), cb2 = Math.max(0, Math.min(hrC - 1, ((ri - 1) >> 1) + 1));
@@ -679,9 +675,8 @@ public class FilmLook {
                 if (grainAmt > 0) {
                     int l = (77 * r + 151 * g + 28 * b) >> 8;
                     int medium = grainMedium.sample(x, gy);
-                    int coarse = grainCoarse.sample(x, gy);
                     int fine = noise(x, gy, seed);
-                    int baseNoise = compositeGrainNoise(fine, medium, coarse);
+                    int baseNoise = compositeGrainNoise(fine, medium);
                     int scale = grainAmt * grainTone[l];
                     int delta = (baseNoise * scale) >> 16;
                     int gain = GRAIN_GAIN[clamp(delta + GRAIN_GAIN_CENTER)];
@@ -689,9 +684,9 @@ public class FilmLook {
                         // Keep the medium/coarse structure correlated between dye layers while
                         // allowing each layer its own fine-grain placement.
                         int redNoise = compositeGrainNoise(
-                            noise(x, gy, seed ^ 0x5bd1e995), medium, coarse);
+                            noise(x, gy, seed ^ 0x5bd1e995), medium);
                         int blueNoise = compositeGrainNoise(
-                            noise(x, gy, seed ^ 0x1b873593), medium, coarse);
+                            noise(x, gy, seed ^ 0x1b873593), medium);
                         int redDelta = (redNoise * scale) >> 16;
                         int blueDelta = (blueNoise * scale) >> 16;
                         redDelta = (delta * (256 - grainColour) + redDelta * grainColour) >> 8;
