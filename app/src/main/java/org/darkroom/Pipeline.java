@@ -404,6 +404,9 @@ public class Pipeline {
             }
             if (!directOutput) copyOutput(context, tmp, out, progress);
             progress.onStage("Saving", 100);
+        } catch (IOException | InterruptedException | RuntimeException | Error e) {
+            if (heifWriter != null) Heif10Writer.recordPipelineFailure(e);
+            throw e;
         } finally {
             if (stream != null) {
                 try { stream.close(); } catch (IOException ignored) { }
