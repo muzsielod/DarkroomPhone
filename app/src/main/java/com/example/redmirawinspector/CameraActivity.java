@@ -51,7 +51,6 @@ import org.darkroom.FilmStock;
 import org.darkroom.Pipeline;
 import org.darkroom.Prefs;
 import org.darkroom.OutputFormat;
-import org.darkroom.Heif10Writer;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -282,19 +281,9 @@ public class CameraActivity extends Activity {
                         dialog.dismiss();
                         return;
                     }
-                    if (OutputFormat.HEIF_10.equals(chosen)) {
-                        boolean supported = Heif10Writer.isEncoderAvailable(
-                                rawReader.getWidth(), rawReader.getHeight());
-                        if (!supported) {
-                            showStatus(rawReader == null
-                                    ? "10-bit HEIF needs the rear RAW camera and a matching Main 10 encoder"
-                                    : "No HEVC Main 10/P010 encoder supports RAW size "
-                                            + rawReader.getWidth() + "x" + rawReader.getHeight()
-                                            + ". Choose JPEG or Linear DNG.");
-                            dialog.dismiss();
-                            return;
-                        }
-                    }
+                    // Save the user's selection even if this device's HEVC Main 10 encoder
+                    // has not yet been proven usable. The capture path performs the real
+                    // encode attempt and reports a JPEG fallback reason if it fails.
                     try {
                         Prefs.setOutputFormat(getApplicationContext(), chosen);
                         showStatus("Output format: " + OutputFormat.title(chosen));
