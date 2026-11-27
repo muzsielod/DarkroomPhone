@@ -433,7 +433,7 @@ public final class FilmLook16 {
 
     private long applyHueResponse16(int r, int g, int b) {
         int max = Math.max(r, Math.max(g, b)), min = Math.min(r, Math.min(g, b)), delta = max - min;
-        if (delta < 3 || max == 0) return pack(r, g, b);
+        if (delta < 3 * 257 || max == 0) return pack(r, g, b);
         int hue;
         if (max == r) { hue = ((g - b) * 256) / delta; if (hue < 0) hue += 1536; }
         else if (max == g) hue = 512 + ((b - r) * 256) / delta;
