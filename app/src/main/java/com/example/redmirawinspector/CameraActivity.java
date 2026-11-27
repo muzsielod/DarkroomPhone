@@ -59,7 +59,6 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.nio.ByteBuffer;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -72,10 +71,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 public class CameraActivity extends Activity {
     private static final int CAMERA_PERMISSION = 70;
-    private static final int HIGH_RES_CAPTURE_REQUEST = 72;
     private static final int DIAGNOSTICS_EXPORT_REQUEST = 73;
-    private static final int CAPTURE_MODE_NORMAL = 0;
-    private static final int CAPTURE_MODE_HIGH_RES = 1;
     private static final int[] SLIDER_FIELDS = {0, 1, 2, 3, 4, 5, 6, 7};
     private static final String[] SLIDER_NAMES = {
             "Highlight tone", "Shadow tone", "Grain", "Detail",
@@ -96,8 +92,6 @@ public class CameraActivity extends Activity {
     private AspectRatioFrameLayout pictureArea;
     private Surface previewSurface;
     private Size previewSize;
-    private int captureMode = CAPTURE_MODE_NORMAL;
-    private Uri pendingHighResUri;
     private String pendingDiagnosticsExport;
 
     private CameraManager cameraManager;
@@ -105,7 +99,6 @@ public class CameraActivity extends Activity {
     private Handler cameraHandler;
     private CameraDevice camera;
     private CameraCaptureSession session;
-    private ImageReader jpegReader;
     private ImageReader rawReader;
     private ImageReader retainedRawReader;
     private final Object rawCaptureLock = new Object();
@@ -114,8 +107,9 @@ public class CameraActivity extends Activity {
     private boolean rawDevelopmentStarted = false;
     private int rawCaptureOrientation = 0;
     private volatile boolean rawEnabled = false;
-    private final AtomicBoolean rawFallbackStarted = new AtomicBoolean(false);
-    private volatile String captureFallbackNote = "";
+    private final AtomicBoolean rawFailureStarted = new AtomicBoolean(false);
+    private final java.util.concurrent.atomic.AtomicLong captureGeneration =
+            new java.util.concurrent.atomic.AtomicLong();
     private volatile boolean cameraCapturePending = false;
     private String cameraId;
     private CameraCharacteristics characteristics;
@@ -157,9 +151,6 @@ public class CameraActivity extends Activity {
         }
         minShutterDenominator = getSharedPreferences("camera_controls", MODE_PRIVATE)
                 .getInt("min_shutter_denominator", 0);
-        captureMode = getSharedPreferences("camera_controls", MODE_PRIVATE)
-                .getInt("capture_mode", CAPTURE_MODE_NORMAL);
-        if (captureMode != CAPTURE_MODE_HIGH_RES) captureMode = CAPTURE_MODE_NORMAL;
         orientationListener = new OrientationEventListener(this) {
             @Override public void onOrientationChanged(int orientation) {
                 if (orientation == ORIENTATION_UNKNOWN) return;
@@ -217,7 +208,7 @@ public class CameraActivity extends Activity {
         controls.setPadding(10, 8, 10, 14);
         controls.setBackgroundColor(0xff080808);
         status = new TextView(this);
-        status.setText("DARKROOM PHONE  •  NORMAL MODE");
+        status.setText("DARKROOM PHONE");
         status.setTextColor(0xffeeeeee);
         status.setTextSize(11);
         status.setGravity(Gravity.CENTER);
@@ -254,19 +245,16 @@ public class CameraActivity extends Activity {
         setContentView(root);
         refreshGalleryThumbnail();
         updateShutterSpeedButton();
-        updateCaptureModeStatus();
     }
 
     private void showSettingsMenu() {
         if (captureBusy.get()) return;
-        String[] options = {"Adjust", "Shutter", "Capture Mode", "Output Format", "Diagnostics"};
+        String[] options = {"Adjust", "Shutter", "Diagnostics"};
         new AlertDialog.Builder(this).setTitle("Settings")
                 .setItems(options, (dialog, which) -> {
                     if (which == 0) showFilmSettings();
                     else if (which == 1) chooseMinimumShutter();
-                    else if (which == 2) chooseCaptureMode();
-                    else if (which == 3) chooseOutputFormat();
-                    else if (which == 4) showDiagnostics();
+                    else if (which == 2) showDiagnostics();
                 }).show();
     }
 
@@ -322,7 +310,7 @@ public class CameraActivity extends Activity {
         } catch (PackageManager.NameNotFoundException e) {
             out.append("App version: unavailable (").append(e.getMessage()).append(')').append('\n');
         }
-        out.append("Selected output: ").append(Prefs.outputFormat(getApplicationContext())).append("\n\n");
+        out.append("Capture pipeline: RAW_SENSOR → DNG → LibRaw RGB16 → denoise / film → JPEG quality 100\n\n");
 
         out.append("[CAMERA / RAW STREAMS]\n");
         out.append("Active camera ID: ").append(cameraId == null ? "(not open)" : cameraId).append('\n');
@@ -369,33 +357,6 @@ int[] capabilities = characteristics.get(CameraCharacteristics.REQUEST_AVAILABLE
             if (i > 0) out.append(", ");
             out.append(sizes[i].getWidth()).append('x').append(sizes[i].getHeight());
         }
-    }
-
-    private void chooseOutputFormat() {
-        if (captureBusy.get()) return;
-        String[] labels = {"JPEG  •  8-bit", "Linear DNG  •  16-bit"};
-        String[] values = {OutputFormat.JPEG, OutputFormat.LINEAR_DNG};
-        String selectedValue = Prefs.outputFormat(getApplicationContext());
-        int selected = 0;
-        for (int i = 0; i < values.length; i++) if (values[i].equals(selectedValue)) selected = i;
-        new AlertDialog.Builder(this).setTitle("Developed output format")
-                .setSingleChoiceItems(labels, selected, (dialog, which) -> {
-                    String chosen = values[which];
-                    if (!OutputFormat.JPEG.equals(chosen) && rawReader == null) {
-                        showStatus("Linear DNG requires the rear camera's RAW stream");
-                        dialog.dismiss();
-                        return;
-                    }
-                    try {
-                        Prefs.setOutputFormat(getApplicationContext(), chosen);
-                        showStatus("Output format: " + OutputFormat.title(chosen));
-                    } catch (RuntimeException e) {
-                        showStatus("Could not save output format: " + e.getMessage());
-                    }
-                    dialog.dismiss();
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
     }
 
     private void openGalleryChooser() {
@@ -455,7 +416,7 @@ int[] capabilities = characteristics.get(CameraCharacteristics.REQUEST_AVAILABLE
     }
 
     private Uri findLatestDevelopedPhoto() {
-        String[] projection = {MediaStore.Images.Media._ID, MediaStore.Images.Media.MIME_TYPE};
+        String[] projection = {MediaStore.Images.Media._ID};
         String selection = null;
         String[] selectionArgs = null;
         if (Build.VERSION.SDK_INT >= 29) {
@@ -467,10 +428,7 @@ int[] capabilities = characteristics.get(CameraCharacteristics.REQUEST_AVAILABLE
                 MediaStore.Images.Media.DATE_ADDED + " DESC")) {
             if (cursor != null) {
                 int idColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID);
-                int mimeColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.MIME_TYPE);
                 while (cursor.moveToNext()) {
-                    String mime = cursor.getString(mimeColumn);
-                    if (OutputFormat.mimeType(OutputFormat.LINEAR_DNG).equalsIgnoreCase(mime)) continue;
                     long id = cursor.getLong(idColumn);
                     return Uri.withAppendedPath(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, Long.toString(id));
                 }
@@ -479,13 +437,6 @@ int[] capabilities = characteristics.get(CameraCharacteristics.REQUEST_AVAILABLE
             showStatus("Could not find saved photos: " + e.getMessage());
         }
         return null;
-    }
-
-    private void updateCaptureModeStatus() {
-        if (status != null && !captureBusy.get()) {
-            status.setText("DARKROOM PHONE  •  " + (captureMode == CAPTURE_MODE_HIGH_RES
-                    ? "HIGH RES MODE" : "NORMAL MODE"));
-        }
     }
 
     private Button makeButton(String label) {
@@ -792,47 +743,23 @@ super.onDestroy();
 
             StreamConfigurationMap map = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
             if (map == null) throw new CameraAccessException(CameraAccessException.CAMERA_ERROR);
-Size[] jpegSizes = map.getOutputSizes(ImageFormat.JPEG);
-            Size jpegSize = choosePhotoSize(jpegSizes);
+            Size[] rawSizes = map.getOutputSizes(ImageFormat.RAW_SENSOR);
+            rawEnabled = !frontCamera && rawSizes != null && rawSizes.length > 0;
+            if (!rawEnabled) {
+                showStatus("This camera does not provide RAW_SENSOR capture");
+                return;
+            }
+            Size rawSize = choosePhotoSize(rawSizes);
             Size[] previewSizes = map.getOutputSizes(SurfaceTexture.class);
-            previewSize = choosePreviewSize(previewSizes, jpegSize);
+            previewSize = choosePreviewSize(previewSizes, rawSize);
             updatePreviewAspect();
 
-            if (jpegReader != null) jpegReader.close();
-jpegReader = ImageReader.newInstance(jpegSize.getWidth(), jpegSize.getHeight(),
-                    ImageFormat.JPEG, 2);
-Size[] rawSizes = map.getOutputSizes(ImageFormat.RAW_SENSOR);
-            rawEnabled = !frontCamera && rawSizes != null && rawSizes.length > 0;
-            if (rawEnabled) {
-                Size rawSize = choosePhotoSize(rawSizes);
-                if (rawReader != null) rawReader.close();
-                rawReader = ImageReader.newInstance(rawSize.getWidth(), rawSize.getHeight(), ImageFormat.RAW_SENSOR, 2);
-                rawReader.setOnImageAvailableListener(this::onRawImageAvailable, cameraHandler);
-            } else {
-                if (rawReader != null) { rawReader.close(); rawReader = null; }
-            }
+            if (rawReader != null) rawReader.close();
+            rawReader = ImageReader.newInstance(rawSize.getWidth(), rawSize.getHeight(),
+                    ImageFormat.RAW_SENSOR, 2);
+            rawReader.setOnImageAvailableListener(this::onRawImageAvailable, cameraHandler);
 
-            jpegReader.setOnImageAvailableListener(reader -> {
-                Image image = null;
-                try {
-                    image = reader.acquireNextImage();
-                    if (image == null) {
-                        finishCapture("No image received from camera");
-                        return;
-                    }
-                    ByteBuffer buffer = image.getPlanes()[0].getBuffer();
-                    byte[] bytes = new byte[buffer.remaining()];
-                    buffer.get(bytes);
-                    cameraCapturePending = false;
-                    enqueueFilmDevelopment(bytes);
-                } catch (Exception e) {
-                    finishCapture("Photo capture failed: " + e.getMessage());
-                } finally {
-                    if (image != null) image.close();
-                }
-            }, cameraHandler);
-
-lastAutoExposureNs = 0;
+            lastAutoExposureNs = 0;
             lastAutoSensitivity = 0;
 
             opening = true;
@@ -915,7 +842,7 @@ lastAutoExposureNs = 0;
     }
 
     private void createCaptureSession() {
-        if (camera == null || jpegReader == null || previewView == null || !previewView.isAvailable()) return;
+        if (camera == null || rawReader == null || previewView == null || !previewView.isAvailable()) return;
         try {
             SurfaceTexture texture = previewView.getSurfaceTexture();
             if (texture == null) return;
@@ -925,8 +852,7 @@ lastAutoExposureNs = 0;
             previewSurface = new Surface(texture);
             List<Surface> outputs = new ArrayList<>();
             outputs.add(previewSurface);
-            outputs.add(jpegReader.getSurface());
-            if (rawReader != null) outputs.add(rawReader.getSurface());
+            outputs.add(rawReader.getSurface());
             camera.createCaptureSession(outputs, new CameraCaptureSession.StateCallback() {
                 @Override public void onConfigured(CameraCaptureSession configured) {
                     if (camera == null) {
@@ -951,7 +877,7 @@ lastAutoExposureNs = 0;
                                 }
                             }
                         }, cameraHandler);
-                        showStatus(rawEnabled ? "Ready • RAW capture" : "Ready • JPEG capture");
+                        showStatus("Ready • DNG capture");
                     } catch (Exception e) {
                         showStatus("Preview could not start: " + e.getMessage());
                     }
@@ -959,80 +885,11 @@ lastAutoExposureNs = 0;
 
                 @Override public void onConfigureFailed(CameraCaptureSession failed) {
                     failed.close();
-                    if (rawReader != null) {
-                        rawReader.close();
-                        rawReader = null;
-                        rawEnabled = false;
-                        showStatus("RAW session unavailable; retrying JPEG capture…");
-                        createCaptureSession();
-                    } else {
-                        showStatus("Camera capture session configuration failed");
-                    }
+                    showStatus("RAW capture session configuration failed");
                 }
             }, cameraHandler);
         } catch (Exception e) {
-            if (rawReader != null) {
-                rawReader.close();
-                rawReader = null;
-                rawEnabled = false;
-                showStatus("RAW session setup failed; retrying JPEG capture…");
-                createCaptureSession();
-            } else {
-                showStatus("Camera session setup failed: " + e.getMessage());
-            }
-        }
-    }
-
-    private void chooseCaptureMode() {
-        if (captureBusy.get()) return;
-        String[] modes = {"Normal — DNG / RAW", "High Res — Xiaomi 200 MP JPEG to 50 MP"};
-        new AlertDialog.Builder(this)
-                .setTitle("Capture mode")
-                .setSingleChoiceItems(modes, captureMode, (dialog, which) -> {
-                    captureMode = which == CAPTURE_MODE_HIGH_RES
-                            ? CAPTURE_MODE_HIGH_RES : CAPTURE_MODE_NORMAL;
-                    getSharedPreferences("camera_controls", MODE_PRIVATE).edit()
-                            .putInt("capture_mode", captureMode).apply();
-                    dialog.dismiss();
-                    updateCaptureModeStatus();
-                    showStatus(captureMode == CAPTURE_MODE_NORMAL
-                            ? "Normal mode • Darkroom Phone captures DNG"
-                            : "High Res mode • Xiaomi Camera will capture the JPEG");
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
-    }
-
-    private void launchXiaomiHighResCamera() {
-        if (!captureBusy.compareAndSet(false, true)) return;
-        refreshShutterState();
-        cameraCapturePending = false;
-        ContentValues values = new ContentValues();
-        String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
-        values.put(MediaStore.Images.Media.DISPLAY_NAME, "DRK_HIRES_SOURCE_" + stamp + ".jpg");
-        values.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
-        if (Build.VERSION.SDK_INT >= 29) {
-            values.put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Darkroom Phone Temp");
-            values.put(MediaStore.Images.Media.IS_PENDING, 1);
-        }
-        try {
-            pendingHighResUri = getContentResolver().insert(
-                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
-            if (pendingHighResUri == null) throw new IOException("Could not create temporary camera output");
-            android.content.Intent intent = new android.content.Intent(
-                    android.provider.MediaStore.ACTION_IMAGE_CAPTURE);
-            intent.setPackage("com.android.camera");
-            intent.putExtra(MediaStore.EXTRA_OUTPUT, pendingHighResUri);
-            intent.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
-                    | android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-            showStatus("Xiaomi Camera • select 200 MP / Ultra HD, then take your photo");
-            startActivityForResult(intent, HIGH_RES_CAPTURE_REQUEST);
-        } catch (Exception e) {
-            if (pendingHighResUri != null) {
-                getContentResolver().delete(pendingHighResUri, null, null);
-                pendingHighResUri = null;
-            }
-            finishCapture("Could not launch Xiaomi Camera: " + e.getMessage());
+            showStatus("RAW camera session setup failed: " + e.getMessage());
         }
     }
 
@@ -1056,111 +913,27 @@ lastAutoExposureNs = 0;
             }
             return;
         }
-        if (requestCode != HIGH_RES_CAPTURE_REQUEST) return;
-        Uri source = pendingHighResUri;
-        pendingHighResUri = null;
-        if (resultCode != RESULT_OK || source == null) {
-            if (source != null) getContentResolver().delete(source, null, null);
-            finishCapture("High Res capture cancelled");
-            return;
-        }
-        developCapturedHighResJpeg(source);
-    }
-
-    private void developCapturedHighResJpeg(Uri sourceUri) {
-        final FilmStock film = selectedFilm == null
-                ? new FilmStock("neutral", "Neutral", "No film look") : selectedFilm;
-        final DevelopSettings settings = Prefs.settings(getApplicationContext(), film);
-        final String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
-        showStatus("Developing… • importing Xiaomi high-resolution JPEG");
-        try {
-            processingExecutor.execute(() -> {
-                File sourceTemp = null;
-                File developedTemp = null;
-                try {
-                    sourceTemp = File.createTempFile("darkroom-hires-source-", ".jpg", getCacheDir());
-                    try (InputStream input = getContentResolver().openInputStream(sourceUri);
-                         FileOutputStream output = new FileOutputStream(sourceTemp)) {
-                        if (input == null) throw new IOException("Xiaomi Camera did not provide the captured JPEG");
-                        byte[] buffer = new byte[128 * 1024];
-                        int count;
-                        while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
-                        output.flush();
-                    }
-                    BitmapFactory.Options bounds = new BitmapFactory.Options();
-                    bounds.inJustDecodeBounds = true;
-                    BitmapFactory.decodeFile(sourceTemp.getAbsolutePath(), bounds);
-                    long pixels = (long) bounds.outWidth * (long) bounds.outHeight;
-                    if (bounds.outWidth <= 0 || bounds.outHeight <= 0 || pixels < 150_000_000L) {
-                        throw new IOException("Xiaomi Camera returned " + bounds.outWidth + " × "
-                                + bounds.outHeight + " (" + (pixels / 1_000_000L)
-                                + " MP). Select 200 MP / Ultra HD mode and capture again.");
-                    }
-                    developedTemp = File.createTempFile("darkroom-hires-developed-", ".jpg", getCacheDir());
-                    File scratch = new File(getCacheDir(), "darkroom-work");
-                    showStatus("Developing… • downsampling 200 MP to approximately 50 MP");
-                    Pipeline.process(getApplicationContext(), sourceTemp, developedTemp, scratch,
-                            film, settings, new Pipeline.Progress() {
-                        private int lastPercent = -1;
-                        @Override public void onStage(String stage, int percent) {
-                            if (percent == lastPercent) return;
-                            lastPercent = percent;
-                            showStatus(film.name + " • " + stage + " " + percent + "%");
-                        }
-                        @Override public boolean isCancelled() { return false; }
-                    }, true, false);
-                    publishDevelopedPhoto(developedTemp, stamp, film);
-                    finishCapture("High Res photo developed • approximately 50 MP • " + film.name);
-                } catch (Exception e) {
-                    finishCapture("High Res development failed: " + e.getMessage());
-                } finally {
-                    getContentResolver().delete(sourceUri, null, null);
-                    if (sourceTemp != null && sourceTemp.exists()) sourceTemp.delete();
-                    if (developedTemp != null && developedTemp.exists()) developedTemp.delete();
-                }
-            });
-        } catch (RuntimeException e) {
-            getContentResolver().delete(sourceUri, null, null);
-            finishCapture("Could not start High Res development: " + e.getMessage());
-        }
-    }
-
     private void capturePhoto() {
-        String requestedOutput = Prefs.outputFormat(getApplicationContext());
-        if (!OutputFormat.JPEG.equals(requestedOutput) && (frontCamera || rawReader == null)) {
-            showStatus("Linear DNG requires a successful rear-camera RAW capture");
-            return;
-        }
-        if (captureMode == CAPTURE_MODE_HIGH_RES && !OutputFormat.JPEG.equals(requestedOutput)) {
-            showStatus("High Res Mode uses the Xiaomi camera directly. Switch to Normal Mode for " +
-                    OutputFormat.title(requestedOutput) + " output.");
-            return;
-        }
-        if (captureMode == CAPTURE_MODE_HIGH_RES) {
-            launchXiaomiHighResCamera();
-            return;
-        }
-        if (camera == null || session == null || jpegReader == null) {
-            showStatus("Camera is not ready");
+        if (camera == null || session == null || rawReader == null || !rawEnabled || frontCamera) {
+            showStatus("RAW camera is not ready");
             return;
         }
         if (!captureBusy.compareAndSet(false, true)) return;
+        final long captureId = captureGeneration.incrementAndGet();
         cameraCapturePending = true;
         manualShutterIsoCapped = false;
         flashOverrodeMinShutter = false;
         refreshShutterState();
         try {
             CaptureRequest.Builder still = camera.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE);
-            final boolean useRaw = rawEnabled && !frontCamera && rawReader != null;
             rawCaptureOrientation = jpegOrientation();
-            rawFallbackStarted.set(false);
-            captureFallbackNote = "";
+            rawFailureStarted.set(false);
             synchronized (rawCaptureLock) {
                 rawDevelopmentStarted = false;
                 pendingRawResult = null;
                 if (pendingRawImage != null) { pendingRawImage.close(); pendingRawImage = null; }
             }
-            still.addTarget(useRaw ? rawReader.getSurface() : jpegReader.getSurface());
+            still.addTarget(rawReader.getSurface());
             still.set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO);
             still.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
             still.set(CaptureRequest.CONTROL_AF_TRIGGER, CaptureRequest.CONTROL_AF_TRIGGER_START);
@@ -1187,28 +960,24 @@ lastAutoExposureNs = 0;
                         lastAutoExposureNs = exposure;
                         lastAutoSensitivity = sensitivity;
                     }
-if (useRaw) {
-                        synchronized (rawCaptureLock) { pendingRawResult = result; }
-                        tryStartRawDevelopment();
-                        cameraHandler.postDelayed(() -> {
-                            boolean waiting;
-                            synchronized (rawCaptureLock) { waiting = !rawDevelopmentStarted; }
-                            if (captureBusy.get() && waiting) {
-                                captureJpegFallback("Timed out waiting for the RAW image");
-                            }
-                        }, 10000);
-                    }
+                    synchronized (rawCaptureLock) { pendingRawResult = result; }
+                    tryStartRawDevelopment();
+                    cameraHandler.postDelayed(() -> {
+                        boolean waiting;
+                        synchronized (rawCaptureLock) { waiting = !rawDevelopmentStarted; }
+                        if (captureGeneration.get() == captureId && captureBusy.get() && waiting) {
+                            failRawCapture("Timed out waiting for the RAW image");
+                        }
+                    }, 30000);
                 }
                 @Override public void onCaptureFailed(CameraCaptureSession s, CaptureRequest request,
                         android.hardware.camera2.CaptureFailure failure) {
-                    if (useRaw) captureJpegFallback("RAW capture failed (reason " + failure.getReason() + ")");
-                    else finishCapture("Camera capture failed");
+                    failRawCapture("RAW capture failed (reason " + failure.getReason() + ")");
                 }
             }, cameraHandler);
             showStatus(useRaw ? "Capturing RAW…" : "Capturing JPEG…");
         } catch (CameraAccessException | IllegalArgumentException e) {
-            if (rawEnabled && !frontCamera) captureJpegFallback("RAW capture request failed: " + e.getMessage());
-            else finishCapture("Capture failed: " + e.getMessage());
+            failRawCapture("RAW capture request failed: " + e.getMessage());
         }
     }
 
@@ -1217,7 +986,7 @@ if (useRaw) {
         try {
             image = reader.acquireNextImage();
             if (image == null) {
-                captureJpegFallback("No RAW image was returned");
+                failRawCapture("No RAW image was returned");
                 return;
             }
             synchronized (rawCaptureLock) {
@@ -1231,7 +1000,7 @@ if (useRaw) {
             }
             tryStartRawDevelopment();
         } catch (Exception e) {
-            captureJpegFallback("RAW image acquisition failed: " + e.getMessage());
+            failRawCapture("RAW image acquisition failed: " + e.getMessage());
         } finally {
             if (image != null) image.close();
         }
@@ -1252,14 +1021,9 @@ if (useRaw) {
         enqueueRawFilmDevelopment(image, result, characteristics, rawCaptureOrientation);
     }
 
-    private void captureJpegFallback(String reason) {
-        if (!rawFallbackStarted.compareAndSet(false, true)) return;
-        if (OutputFormat.LINEAR_DNG.equals(Prefs.outputFormat(getApplicationContext()))) {
-            cameraCapturePending = false;
-            finishCapture(reason + " — Linear DNG requires a successful RAW capture; no JPEG fallback was saved");
-            return;
-        }
-        cameraCapturePending = true;
+    private void failRawCapture(String reason) {
+        if (!rawFailureStarted.compareAndSet(false, true)) return;
+        cameraCapturePending = false;
         Image stale = null;
         synchronized (rawCaptureLock) {
             rawDevelopmentStarted = true;
@@ -1268,37 +1032,7 @@ if (useRaw) {
             pendingRawResult = null;
         }
         if (stale != null) stale.close();
-        captureFallbackNote = "  •  JPEG fallback used";
-        showStatus(reason + " — capturing JPEG fallback…");
-        if (camera == null || session == null || jpegReader == null) {
-            finishCapture("RAW failed and JPEG fallback is unavailable");
-            return;
-        }
-        try {
-            CaptureRequest.Builder fallback = camera.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE);
-            fallback.addTarget(jpegReader.getSurface());
-            fallback.set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO);
-            fallback.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
-            fallback.set(CaptureRequest.JPEG_ORIENTATION, jpegOrientation());
-            if (flashEnabled && !frontCamera) {
-                fallback.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON_ALWAYS_FLASH);
-            } else if (minShutterDenominator > 0 && manualSensorSupported) {
-                if (!applyMinimumShutter(fallback)) {
-                    finishCapture("RAW failed; JPEG fallback could not use the selected minimum shutter");
-                    return;
-                }
-            } else {
-                fallback.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON);
-            }
-            session.capture(fallback.build(), new CameraCaptureSession.CaptureCallback() {
-                @Override public void onCaptureFailed(CameraCaptureSession s, CaptureRequest request,
-                        android.hardware.camera2.CaptureFailure failure) {
-                    finishCapture("RAW and JPEG fallback captures failed");
-                }
-            }, cameraHandler);
-        } catch (Exception e) {
-            finishCapture("RAW failed; JPEG fallback failed: " + e.getMessage());
-        }
+        finishCapture(reason + " — no second capture was taken");
     }
 
     private void enqueueRawFilmDevelopment(Image rawImage, TotalCaptureResult result,
@@ -1306,9 +1040,8 @@ if (useRaw) {
         final FilmStock film = selectedFilm == null
                 ? new FilmStock("neutral", "Neutral", "No film look") : selectedFilm;
         final DevelopSettings settings = Prefs.settings(getApplicationContext(), film);
-        final String outputFormat = Prefs.outputFormat(getApplicationContext());
         final String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
-        showStatus("Writing DNG and developing " + film.name + " as " + OutputFormat.title(outputFormat) + "…");
+        showStatus("Writing DNG, denoising and applying " + film.name + "…");
         try {
             processingExecutor.execute(() -> {
                 File dngTemp = null;
@@ -1332,10 +1065,8 @@ if (useRaw) {
 
                     showStatus("Demosaicing RAW to 16-bit RGB with LibRaw…");
                     RawDngDecoder.DecodedRgb16 decoded = RawDngDecoder.decodeToRgb16(dngTemp);
-                    String savedFormat = outputFormat;
                     try {
-                        developedTemp = File.createTempFile("darkroom-developed-",
-                                "." + OutputFormat.extension(outputFormat), getCacheDir());
+                        developedTemp = File.createTempFile("darkroom-developed-", ".jpg", getCacheDir());
                         File scratch = new File(getCacheDir(), "darkroom-work");
                         Pipeline.processRawRgb16(getApplicationContext(), decoded.pixels,
                                 decoded.width, decoded.height, developedTemp, scratch,
@@ -1347,19 +1078,18 @@ if (useRaw) {
                                 showStatus(film.name + "  •  " + stage + " " + percent + "%");
                             }
                             @Override public boolean isCancelled() { return false; }
-                        }, outputFormat);
+                        });
                     } finally {
                         Arrays.fill(decoded.pixels, (short) 0);
                     }
 
-                    publishDevelopedPhoto(developedTemp, stamp, film, savedFormat);
+                    publishDevelopedPhoto(developedTemp, stamp, film);
                     String captureNote = flashOverrodeMinShutter
                             ? "  •  flash may override min shutter"
                             : manualShutterIsoCapped ? "  •  ISO limit reached" : "";
-                    finishCapture("Saved " + OutputFormat.title(savedFormat) +
-                            " RAW-developed photo  •  " + film.name + captureNote);
+                    finishCapture("Saved RAW-developed JPEG • " + film.name + captureNote);
                 } catch (Exception | LinkageError | OutOfMemoryError e) {
-                    captureJpegFallback("RAW development failed: " + e.getMessage());
+                    failRawCapture("RAW development failed: " + e.getMessage());
                 } finally {
                     try { rawImage.close(); } catch (Exception ignored) { }
                     releaseRetainedRawReader();
@@ -1370,7 +1100,7 @@ if (useRaw) {
         } catch (RuntimeException e) {
             rawImage.close();
             releaseRetainedRawReader();
-            captureJpegFallback("Could not start RAW development: " + e.getMessage());
+            failRawCapture("Could not start RAW development: " + e.getMessage());
         }
     }
 
@@ -1413,74 +1143,11 @@ if (useRaw) {
         return (sensorOrientation + deviceOrientation) % 360;
     }
 
-    private void enqueueFilmDevelopment(byte[] jpegBytes) {
-        final String outputFormat = Prefs.outputFormat(getApplicationContext());
-        if (!OutputFormat.JPEG.equals(outputFormat) && captureFallbackNote.isEmpty()) {
-            Arrays.fill(jpegBytes, (byte) 0);
-            finishCapture("This capture was delivered as JPEG rather than RAW. " +
-                    OutputFormat.title(outputFormat) + " output requires a successful RAW capture.");
-            return;
-        }
-        final FilmStock film = selectedFilm == null
-                ? new FilmStock("neutral", "Neutral", "No film look") : selectedFilm;
-        final DevelopSettings settings = Prefs.settings(getApplicationContext(), film);
-        final String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
-        showStatus("Developing with " + film.name + "…");
-
-        try {
-            processingExecutor.execute(() -> {
-                File originalTemp = null;
-                File developedTemp = null;
-                try {
-                    originalTemp = File.createTempFile("darkroom-capture-", ".jpg", getCacheDir());
-                    try (FileOutputStream out = new FileOutputStream(originalTemp)) {
-                        out.write(jpegBytes);
-                        out.flush();
-                    } finally {
-                        Arrays.fill(jpegBytes, (byte) 0);
-                    }
-
-                    developedTemp = File.createTempFile("darkroom-developed-", ".jpg", getCacheDir());
-                    File scratch = new File(getCacheDir(), "darkroom-work");
-                    Pipeline.process(getApplicationContext(), originalTemp, developedTemp, scratch,
-                            film, settings, new Pipeline.Progress() {
-                        private int lastPercent = -1;
-                        @Override public void onStage(String stage, int percent) {
-                            if (percent == lastPercent) return;
-                            lastPercent = percent;
-                            showStatus(film.name + "  •  " + stage + " " + percent + "%");
-                        }
-                        @Override public boolean isCancelled() { return false; }
-                    }, true, false);
-
-                    publishDevelopedPhoto(developedTemp, stamp, film);
-                    String captureNote = flashOverrodeMinShutter
-                            ? "  •  flash may override min shutter"
-                            : manualShutterIsoCapped ? "  •  ISO limit reached" : "";
-                    finishCapture("Saved developed photo  •  " + film.name + captureNote + captureFallbackNote);
-                } catch (Exception e) {
-                    finishCapture("Development failed — photo not saved: " + e.getMessage());
-                } finally {
-                    if (originalTemp != null && originalTemp.exists()) originalTemp.delete();
-                    if (developedTemp != null && developedTemp.exists()) developedTemp.delete();
-                }
-            });
-        } catch (RuntimeException e) {
-            Arrays.fill(jpegBytes, (byte) 0);
-            finishCapture("Could not start film processing: " + e.getMessage());
-        }
-    }
-
     private Uri publishDevelopedPhoto(File developed, String stamp, FilmStock film) throws IOException {
-        return publishDevelopedPhoto(developed, stamp, film, OutputFormat.JPEG);
-    }
-
-    private Uri publishDevelopedPhoto(File developed, String stamp, FilmStock film, String outputFormat)
-            throws IOException {
         ContentResolver resolver = getContentResolver();
         String safeFilmId = film.id.replaceAll("[^A-Za-z0-9_-]", "");
-        String extension = OutputFormat.extension(outputFormat);
-        String mimeType = OutputFormat.mimeType(outputFormat);
+        String extension = "jpg";
+        String mimeType = "image/jpeg";
         String fileName = "DRK_" + stamp + "_" + safeFilmId + "." + extension;
         ContentValues values = new ContentValues();
         values.put(MediaStore.Images.Media.DISPLAY_NAME, fileName);
@@ -1519,9 +1186,7 @@ if (useRaw) {
                     throw new IOException("Could not publish developed photo");
                 }
             }
-            if (!OutputFormat.LINEAR_DNG.equals(outputFormat)) {
-                runOnUiThread(() -> refreshGalleryThumbnail(uri));
-            }
+            runOnUiThread(() -> refreshGalleryThumbnail(uri));
             return uri;
         } catch (IOException | RuntimeException e) {
             resolver.delete(uri, null, null);
@@ -1549,7 +1214,6 @@ if (useRaw) {
         if (session != null) { session.close(); session = null; }
         if (previewSurface != null) { previewSurface.release(); previewSurface = null; }
         if (camera != null) { camera.close(); camera = null; }
-        if (jpegReader != null) { jpegReader.close(); jpegReader = null; }
 if (rawReader != null) {
             if (rawDevelopmentStarted && captureBusy.get()) {
                 synchronized (rawCaptureLock) {
