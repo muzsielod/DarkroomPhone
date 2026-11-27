@@ -367,7 +367,7 @@ public class CameraActivity extends Activity {
         int selected = 0;
         for (int i = 0; i < filmStocks.size(); i++) {
             FilmStock film = filmStocks.get(i);
-            names[i] = film.name + (film.description.isEmpty() ? "" : "\n" + film.description);
+            names[i] = film.name;
             if (selectedFilm != null && selectedFilm.id.equals(film.id)) selected = i;
         }
         new AlertDialog.Builder(this)
