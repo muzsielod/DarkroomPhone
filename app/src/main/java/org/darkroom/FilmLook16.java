@@ -156,9 +156,9 @@ public final class FilmLook16 {
         for (int i = 0; i < mask.length; i++) {
             int combinedQ8 = (core[i] * 184 + mask[i] * diffusionWeight + 128) >> 8;
             int energy = Math.min(MAX, (int) (((long) combinedQ8 * 257L * glowAmt + 32768L) >> 16));
-            glowR16[i] = (short) linearToSrgb((int) (((long) energy * glowR + 128) >> 8));
-            glowG16[i] = (short) linearToSrgb((int) (((long) energy * glowG + 128) >> 8));
-            glowB16[i] = (short) linearToSrgb((int) (((long) energy * glowB + 128) >> 8));
+            glowR16[i] = (short) LINEAR_TO_SRGB[clamp16((int) (((long) energy * glowR + 128) >> 8))];
+            glowG16[i] = (short) LINEAR_TO_SRGB[clamp16((int) (((long) energy * glowG + 128) >> 8))];
+            glowB16[i] = (short) LINEAR_TO_SRGB[clamp16((int) (((long) energy * glowB + 128) >> 8))];
         }
         prepareGlowSampling();
     }
@@ -253,17 +253,17 @@ public final class FilmLook16 {
                 }
 
                 if (glowR16 != null) {
-                    int xa0 = gx1[x], xb0 = gx2[x], wx = gwx[x];
+                    int xa0 = gx1[x], xb0 = gx2[x], glowWx = gwx[x];
                     int i00 = y1 * gw + xa0, i01 = y1 * gw + xb0;
                     int i10 = y2 * gw + xa0, i11 = y2 * gw + xb0;
                     int gr = lerp(u16(glowR16[i00]), u16(glowR16[i01]),
-                            u16(glowR16[i10]), u16(glowR16[i11]), wx, wy);
-                    int gg = lerp(u16(glowG16[i00]), u16(glowG16[i01]),
-                            u16(glowG16[i10]), u16(glowG16[i11]), wx, wy);
+                            u16(glowR16[i10]), u16(glowR16[i11]), glowWx, wy);
+                    int glowGreen = lerp(u16(glowG16[i00]), u16(glowG16[i01]),
+                            u16(glowG16[i10]), u16(glowG16[i11]), glowWx, wy);
                     int gb = lerp(u16(glowB16[i00]), u16(glowB16[i01]),
-                            u16(glowB16[i10]), u16(glowB16[i11]), wx, wy);
+                            u16(glowB16[i10]), u16(glowB16[i11]), glowWx, wy);
                     r = screenLinear16(r, gr);
-                    g = screenLinear16(g, bw ? gr : gg);
+                    g = screenLinear16(g, bw ? gr : glowGreen);
                     b = screenLinear16(b, bw ? gr : gb);
                 }
 
@@ -273,16 +273,16 @@ public final class FilmLook16 {
                     int baseNoise = compositeGrainNoise(noise(x, gy, seed), medium);
                     int scale = grainAmt * grainTone[lum8];
                     int delta = (baseNoise * scale) >> 16;
-                    int gain = GRAIN_GAIN[clamp(delta + GRAIN_GAIN_CENTER)];
+                    int gain = GRAIN_GAIN[clamp8(delta + GRAIN_GAIN_CENTER)];
                     if (grainColour > 0 && !bw) {
                         int rn = compositeGrainNoise(noise(x, gy, seed ^ 0x5bd1e995), medium);
                         int bn = compositeGrainNoise(noise(x, gy, seed ^ 0x1b873593), medium);
                         int rd = (rn * scale) >> 16, bd = (bn * scale) >> 16;
                         rd = (delta * (256 - grainColour) + rd * grainColour) >> 8;
                         bd = (delta * (256 - grainColour) + bd * grainColour) >> 8;
-                        r = applyDensityGrain16(r, GRAIN_GAIN[clamp(rd + GRAIN_GAIN_CENTER)]);
+                        r = applyDensityGrain16(r, GRAIN_GAIN[clamp8(rd + GRAIN_GAIN_CENTER)]);
                         g = applyDensityGrain16(g, gain);
-                        b = applyDensityGrain16(b, GRAIN_GAIN[clamp(bd + GRAIN_GAIN_CENTER)]);
+                        b = applyDensityGrain16(b, GRAIN_GAIN[clamp8(bd + GRAIN_GAIN_CENTER)]);
                     } else {
                         r = applyDensityGrain16(r, gain);
                         g = applyDensityGrain16(g, gain);
@@ -586,6 +586,7 @@ public final class FilmLook16 {
     private static int red(long rgb) { return (int) ((rgb >>> 32) & 0xffff); }
     private static int green(long rgb) { return (int) ((rgb >>> 16) & 0xffff); }
     private static int blue(long rgb) { return (int) (rgb & 0xffff); }
+    private static int clamp8(int value) { return value < 0 ? 0 : Math.min(255, value); }
     private static int u16(short value) { return value & 0xffff; }
     private static int to8(int value) { return (clamp16(value) + 128) / 257; }
     private static int clamp16(int value) { return value < 0 ? 0 : Math.min(MAX, value); }
