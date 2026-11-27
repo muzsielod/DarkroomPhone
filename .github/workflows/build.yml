@@ -60,7 +60,7 @@ jobs:
           test -f "$TOOLCHAIN"
           command -v cmake
           cmake --version
-          test "$(git -C third_party/x265 rev-parse HEAD)" = "e9b88125dc21393b3fd8d68e98083bdfb89778a"
+          test "$(git -C third_party/x265 rev-parse HEAD)" = "e9b88125dc21393b3fd8d68e98083bdfb89778a8"
           test "$(git -C third_party/libheif rev-parse HEAD)" = "12a259a5882dd99d45ec5fc77e296a3b620d1e2e"
 
           cmake -S third_party/x265/source -B native-build/x265 \
