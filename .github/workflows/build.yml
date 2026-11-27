@@ -78,7 +78,7 @@ jobs:
             -DENABLE_TESTS=OFF \
             -DENABLE_HDR10_PLUS=OFF \
             -DENABLE_LIBNUMA=OFF \
-            -DENABLE_ASSEMBLY=ON \
+            -DENABLE_ASSEMBLY=OFF \
             -DENABLE_NEON=ON \
             -DENABLE_NEON_DOTPROD=OFF \
             -DENABLE_NEON_I8MM=OFF \
