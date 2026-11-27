@@ -164,12 +164,27 @@ public final class FilmLook16 {
     }
 
     /** Process RGB16 strip data and emit final 8-bit ARGB rows for JPEG encoding. */
+    /** Process RGB16 sRGB strips to the existing 8-bit ARGB JPEG path. */
     public void process(short[] input, int width, int inputRows, int topRows,
             int rows, int[] output, int y0) {
+        processInternal(input, width, inputRows, topRows, rows, output, null, y0);
+    }
+
+    /** Process RGB16 sRGB strips and preserve all 16 output bits per colour channel. */
+    public void processToRgb16(short[] input, int width, int inputRows, int topRows,
+            int rows, short[] output, int y0) {
+        processInternal(input, width, inputRows, topRows, rows, null, output, y0);
+    }
+
+    private void processInternal(short[] input, int width, int inputRows, int topRows,
+            int rows, int[] output, short[] outputRgb16, int y0) {
+        boolean argbOutput = output != null;
         if (input == null || width != imgW || inputRows <= 0 || topRows < 0 || rows < 0
                 || topRows + rows > inputRows
                 || input.length < (long) width * inputRows * 3L
-                || output == null || output.length < (long) width * rows) {
+                || (argbOutput && output.length < (long) width * rows)
+                || (!argbOutput && (outputRgb16 == null
+                        || outputRgb16.length < (long) width * rows * 3L))) {
             throw new IllegalArgumentException("Invalid RGB16 film strip");
         }
         chromaDenoise(input, width, inputRows);
@@ -289,7 +304,14 @@ public final class FilmLook16 {
                         b = applyDensityGrain16(b, gain);
                     }
                 }
-                output[j * width + x] = 0xff000000 | (to8(r) << 16) | (to8(g) << 8) | to8(b);
+                if (argbOutput) {
+                    output[j * width + x] = 0xff000000 | (to8(r) << 16) | (to8(g) << 8) | to8(b);
+                } else {
+                    int outPos = (j * width + x) * 3;
+                    outputRgb16[outPos] = (short) r;
+                    outputRgb16[outPos + 1] = (short) g;
+                    outputRgb16[outPos + 2] = (short) b;
+                }
             }
         }
     }

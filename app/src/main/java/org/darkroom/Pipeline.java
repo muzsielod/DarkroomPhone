@@ -263,16 +263,27 @@ public class Pipeline {
     public static synchronized void processRawRgb16(Context context, short[] rgb16,
             int width, int height, File out, File scratchDir, FilmStock stock,
             DevelopSettings settings, Progress progress) throws IOException, InterruptedException {
-        if (rgb16 == null || width <= 0 || height <= 0
+        processRawRgb16(context, rgb16, width, height, out, scratchDir, stock,
+                settings, progress, OutputFormat.JPEG);
+    }
+
+    /** Develop a LibRaw RGB16 frame directly to the selected high-bit-depth output format. */
+    public static synchronized void processRawRgb16(Context context, short[] rgb16,
+            int width, int height, File out, File scratchDir, FilmStock stock,
+            DevelopSettings settings, Progress progress, String outputFormat)
+            throws IOException, InterruptedException {
+        if (rgb16 == null || width <= 0 || height <= 0 || out == null || stock == null
+                || settings == null || progress == null
                 || (long) width * height * 3L != rgb16.length) {
             throw new IOException("Invalid decoded RGB16 RAW buffer");
         }
+        if (!OutputFormat.isValid(outputFormat)) throw new IOException("Unknown output format");
         if (scratchDir != null) ensureScratchDirectory(scratchDir);
         checkCancelled(progress);
         progress.onStage("16-bit RAW film processing", 4);
         try {
             developRawRgb16(context, rgb16, width, height, out, scratchDir, stock,
-                    settings, progress, out.getName().hashCode());
+                    settings, progress, out.getName().hashCode(), outputFormat);
         } catch (OutOfMemoryError e) {
             throw new MemoryException(e);
         }
@@ -280,7 +291,7 @@ public class Pipeline {
 
     private static void developRawRgb16(Context context, short[] rgb16, int width, int height,
             File out, File scratchDir, FilmStock stock, DevelopSettings settings,
-            Progress progress, int seed) throws IOException, InterruptedException {
+            Progress progress, int seed, String outputFormat) throws IOException, InterruptedException {
         if (width <= 0 || height <= 0 || width > 65535 || height > 65535) {
             throw new IOException("Unsupported RGB16 image dimensions");
         }
@@ -288,13 +299,16 @@ public class Pipeline {
         File tmp = out;
         if (!directOutput) {
             try {
-                tmp = File.createTempFile("darkroom-raw16-", ".jpg", scratchDir);
+                tmp = File.createTempFile("darkroom-raw16-", "." + OutputFormat.extension(outputFormat), scratchDir);
             } catch (IOException e) {
                 throw scratchSpaceError(scratchDir, e);
             }
         }
+
         OutputStream stream = null;
-        OutputTarget target = null;
+        JpegWriter jpegWriter = null;
+        LinearDngWriter dngWriter = null;
+        Heif10Writer heifWriter = null;
         try {
             FilmLook16 look = new FilmLook16(stock, settings, seed, width, height);
             if (look.wantsGlow()) {
@@ -302,16 +316,28 @@ public class Pipeline {
                 progress.onStage("16-bit halation", 6);
                 look.setGlowFromSource(rgb16, width, height);
             }
-            String comment = filmComment(stock, settings, width, height)
-                    + "; source=LibRaw RGB16 sRGB";
-            byte[] exif = JpegExif.createEmpty(comment, width, height);
-            target = openOutput(context, tmp);
-            stream = new BufferedOutputStream(target.stream, 1 << 16);
-            JpegWriter writer = new JpegWriter(stream, width, height, 92, comment, exif);
+            String filmComment = filmComment(stock, settings, width, height);
+            String sourceComment = filmComment + "; source=LibRaw RGB16 sRGB";
+
+            if (OutputFormat.JPEG.equals(outputFormat)) {
+                byte[] exif = JpegExif.createEmpty(sourceComment, width, height);
+                stream = new BufferedOutputStream(new FileOutputStream(tmp), 1 << 16);
+                jpegWriter = new JpegWriter(stream, width, height, 92, sourceComment, exif);
+            } else if (OutputFormat.HEIF_10.equals(outputFormat)) {
+                progress.onStage("Preparing HEVC Main 10 encoder", 7);
+                heifWriter = new Heif10Writer(tmp, width, height);
+            } else if (OutputFormat.LINEAR_DNG.equals(outputFormat)) {
+                stream = new BufferedOutputStream(new FileOutputStream(tmp), 1 << 16);
+                dngWriter = new LinearDngWriter(stream, width, height,
+                        filmComment + "; developed linear-light sRGB; source=LibRaw RGB16 sRGB");
+            } else {
+                throw new IOException("Unsupported output format: " + outputFormat);
+            }
 
             int stripRows = Math.max(8, Math.min(32, 100000 / width)) & ~1;
             short[] input = null;
-            int[] output = null;
+            int[] outputArgb = null;
+            short[] outputRgb16 = null;
             int row = 0;
             while (row < height) {
                 checkCancelled(progress);
@@ -324,40 +350,60 @@ public class Pipeline {
                     int sampleCount = Math.multiplyExact(Math.multiplyExact(width, inputRows), 3);
                     int outputCount = Math.multiplyExact(width, rows);
                     if (input == null || input.length < sampleCount) input = new short[sampleCount];
-                    if (output == null || output.length < outputCount) output = new int[outputCount];
+                    if (jpegWriter != null) {
+                        if (outputArgb == null || outputArgb.length < outputCount) outputArgb = new int[outputCount];
+                    } else {
+                        int rgbOutputCount = Math.multiplyExact(outputCount, 3);
+                        if (outputRgb16 == null || outputRgb16.length < rgbOutputCount) {
+                            outputRgb16 = new short[rgbOutputCount];
+                        }
+                    }
                     int sourceOffset = Math.multiplyExact(Math.multiplyExact(top, width), 3);
                     System.arraycopy(rgb16, sourceOffset, input, 0, sampleCount);
                 } catch (OutOfMemoryError e) {
                     if (stripRows <= 8) throw new MemoryException(e);
                     stripRows = Math.max(8, stripRows / 2) & ~1;
                     input = null;
-                    output = null;
+                    outputArgb = null;
+                    outputRgb16 = null;
                     continue;
                 } catch (ArithmeticException e) {
                     throw new IOException("RGB16 strip dimensions overflow", e);
                 }
-                look.process(input, width, inputRows, row - top, rows, output, row);
+
+                if (jpegWriter != null) {
+                    look.process(input, width, inputRows, row - top, rows, outputArgb, row);
+                    jpegWriter.writeRows(outputArgb, 0, width, rows);
+                } else {
+                    look.processToRgb16(input, width, inputRows, row - top, rows, outputRgb16, row);
+                    if (heifWriter != null) heifWriter.writeRows(outputRgb16, 0, rows, row);
+                    else dngWriter.writeRows(outputRgb16, 0, rows, row);
+                }
+
                 checkCancelled(progress);
-                writer.writeRows(output, 0, width, rows);
                 row += rows;
-                progress.onStage("16-bit film look " + width + "x" + height,
+                progress.onStage(OutputFormat.title(outputFormat) + " film look " + width + "x" + height,
                         10 + (int) ((long) row * 84 / height));
             }
 
-            progress.onStage("Saving JPEG", 97);
+            progress.onStage("Writing " + OutputFormat.title(outputFormat), 97);
             checkCancelled(progress);
-            writer.finish();
-            stream.close();
-            stream = null;
+            if (jpegWriter != null) jpegWriter.finish();
+            else if (heifWriter != null) heifWriter.finish();
+            else dngWriter.finish();
+
+            if (stream != null) {
+                stream.flush();
+                stream.close();
+                stream = null;
+            }
             if (!directOutput) copyOutput(context, tmp, out, progress);
-            target.complete = true;
             progress.onStage("Saving", 100);
         } finally {
             if (stream != null) {
                 try { stream.close(); } catch (IOException ignored) { }
             }
-            if (!directOutput) tmp.delete();
-            if (target != null) target.cleanup();
+            if (!directOutput && tmp.exists()) tmp.delete();
         }
     }
 

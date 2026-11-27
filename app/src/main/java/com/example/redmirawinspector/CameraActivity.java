@@ -50,6 +50,8 @@ import org.darkroom.FilmCatalog;
 import org.darkroom.FilmStock;
 import org.darkroom.Pipeline;
 import org.darkroom.Prefs;
+import org.darkroom.OutputFormat;
+import org.darkroom.Heif10Writer;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -255,13 +257,41 @@ public class CameraActivity extends Activity {
 
     private void showSettingsMenu() {
         if (captureBusy.get()) return;
-        String[] options = {"Adjust", "Shutter", "Capture Mode"};
+        String[] options = {"Adjust", "Shutter", "Capture Mode", "Output Format"};
         new AlertDialog.Builder(this).setTitle("Settings")
                 .setItems(options, (dialog, which) -> {
                     if (which == 0) showFilmSettings();
                     else if (which == 1) chooseMinimumShutter();
                     else if (which == 2) chooseCaptureMode();
+                    else if (which == 3) chooseOutputFormat();
                 }).show();
+    }
+
+    private void chooseOutputFormat() {
+        if (captureBusy.get()) return;
+        String[] labels = {"JPEG  •  8-bit", "HEIF  •  10-bit", "Linear DNG  •  16-bit"};
+        String[] values = {OutputFormat.JPEG, OutputFormat.HEIF_10, OutputFormat.LINEAR_DNG};
+        String selectedValue = Prefs.outputFormat(getApplicationContext());
+        int selected = 0;
+        for (int i = 0; i < values.length; i++) if (values[i].equals(selectedValue)) selected = i;
+        new AlertDialog.Builder(this).setTitle("Developed output format")
+                .setSingleChoiceItems(labels, selected, (dialog, which) -> {
+                    String chosen = values[which];
+                    if (OutputFormat.HEIF_10.equals(chosen) && !Heif10Writer.isEncoderAvailable()) {
+                        showStatus("10-bit HEIF is unavailable: no HEVC Main 10 encoder with P010 input was reported");
+                        dialog.dismiss();
+                        return;
+                    }
+                    try {
+                        Prefs.setOutputFormat(getApplicationContext(), chosen);
+                        showStatus("Output format: " + OutputFormat.title(chosen));
+                    } catch (RuntimeException e) {
+                        showStatus("Could not save output format: " + e.getMessage());
+                    }
+                    dialog.dismiss();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     private void openGalleryChooser() {
@@ -271,7 +301,7 @@ public class CameraActivity extends Activity {
             return;
         }
         android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_VIEW);
-        intent.setDataAndType(latestPhoto, "image/jpeg");
+        intent.setDataAndType(latestPhoto, "image/*");
         intent.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
         try {
             startActivity(android.content.Intent.createChooser(intent, "Open photo with"));
@@ -321,7 +351,7 @@ public class CameraActivity extends Activity {
     }
 
     private Uri findLatestDevelopedPhoto() {
-        String[] projection = {MediaStore.Images.Media._ID};
+        String[] projection = {MediaStore.Images.Media._ID, MediaStore.Images.Media.MIME_TYPE};
         String selection = null;
         String[] selectionArgs = null;
         if (Build.VERSION.SDK_INT >= 29) {
@@ -331,9 +361,15 @@ public class CameraActivity extends Activity {
         try (android.database.Cursor cursor = getContentResolver().query(
                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI, projection, selection, selectionArgs,
                 MediaStore.Images.Media.DATE_ADDED + " DESC")) {
-            if (cursor != null && cursor.moveToFirst()) {
-                long id = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID));
-                return Uri.withAppendedPath(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, Long.toString(id));
+            if (cursor != null) {
+                int idColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID);
+                int mimeColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.MIME_TYPE);
+                while (cursor.moveToNext()) {
+                    String mime = cursor.getString(mimeColumn);
+                    if (OutputFormat.mimeType(OutputFormat.LINEAR_DNG).equalsIgnoreCase(mime)) continue;
+                    long id = cursor.getLong(idColumn);
+                    return Uri.withAppendedPath(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, Long.toString(id));
+                }
             }
         } catch (Exception e) {
             showStatus("Could not find saved photos: " + e.getMessage());
@@ -969,6 +1005,16 @@ lastAutoExposureNs = 0;
     }
 
     private void capturePhoto() {
+        String requestedOutput = Prefs.outputFormat(getApplicationContext());
+        if (OutputFormat.HEIF_10.equals(requestedOutput) && !Heif10Writer.isEncoderAvailable()) {
+            showStatus("10-bit HEIF is not available on this device. Choose JPEG or Linear DNG.");
+            return;
+        }
+        if (captureMode == CAPTURE_MODE_HIGH_RES && !OutputFormat.JPEG.equals(requestedOutput)) {
+            showStatus("High Res Mode uses the Xiaomi camera directly. Switch to Normal Mode for " +
+                    OutputFormat.title(requestedOutput) + " output.");
+            return;
+        }
         if (captureMode == CAPTURE_MODE_HIGH_RES) {
             launchXiaomiHighResCamera();
             return;
@@ -1087,6 +1133,13 @@ if (useRaw) {
 
     private void captureJpegFallback(String reason) {
         if (!rawFallbackStarted.compareAndSet(false, true)) return;
+        if (!OutputFormat.JPEG.equals(Prefs.outputFormat(getApplicationContext()))) {
+            cameraCapturePending = false;
+            finishCapture(reason + " — selected " +
+                    OutputFormat.title(Prefs.outputFormat(getApplicationContext())) +
+                    " output requires a successful RAW capture; no JPEG fallback was saved");
+            return;
+        }
         cameraCapturePending = true;
         Image stale = null;
         synchronized (rawCaptureLock) {
@@ -1134,8 +1187,9 @@ if (useRaw) {
         final FilmStock film = selectedFilm == null
                 ? new FilmStock("neutral", "Neutral", "No film look") : selectedFilm;
         final DevelopSettings settings = Prefs.settings(getApplicationContext(), film);
+        final String outputFormat = Prefs.outputFormat(getApplicationContext());
         final String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
-        showStatus("Writing DNG and developing " + film.name + "…");
+        showStatus("Writing DNG and developing " + film.name + " as " + OutputFormat.title(outputFormat) + "…");
         try {
             processingExecutor.execute(() -> {
                 File dngTemp = null;
@@ -1160,7 +1214,8 @@ if (useRaw) {
                     showStatus("Demosaicing RAW to 16-bit RGB with LibRaw…");
                     RawDngDecoder.DecodedRgb16 decoded = RawDngDecoder.decodeToRgb16(dngTemp);
                     try {
-                        developedTemp = File.createTempFile("darkroom-developed-", ".jpg", getCacheDir());
+                        developedTemp = File.createTempFile("darkroom-developed-",
+                                "." + OutputFormat.extension(outputFormat), getCacheDir());
                         File scratch = new File(getCacheDir(), "darkroom-work");
                         Pipeline.processRawRgb16(getApplicationContext(), decoded.pixels,
                                 decoded.width, decoded.height, developedTemp, scratch,
@@ -1172,16 +1227,17 @@ if (useRaw) {
                                 showStatus(film.name + "  •  " + stage + " " + percent + "%");
                             }
                             @Override public boolean isCancelled() { return false; }
-                        });
+                        }, outputFormat);
                     } finally {
                         Arrays.fill(decoded.pixels, (short) 0);
                     }
 
-                    publishDevelopedPhoto(developedTemp, stamp, film);
+                    publishDevelopedPhoto(developedTemp, stamp, film, outputFormat);
                     String captureNote = flashOverrodeMinShutter
                             ? "  •  flash may override min shutter"
                             : manualShutterIsoCapped ? "  •  ISO limit reached" : "";
-                    finishCapture("Saved RAW-developed photo  •  " + film.name + captureNote);
+                    finishCapture("Saved " + OutputFormat.title(outputFormat) +
+                            " RAW-developed photo  •  " + film.name + captureNote);
                 } catch (Exception | LinkageError | OutOfMemoryError e) {
                     captureJpegFallback("RAW development failed: " + e.getMessage());
                 } finally {
@@ -1238,6 +1294,13 @@ if (useRaw) {
     }
 
     private void enqueueFilmDevelopment(byte[] jpegBytes) {
+        final String outputFormat = Prefs.outputFormat(getApplicationContext());
+        if (!OutputFormat.JPEG.equals(outputFormat)) {
+            Arrays.fill(jpegBytes, (byte) 0);
+            finishCapture("This capture was delivered as JPEG rather than RAW. " +
+                    OutputFormat.title(outputFormat) + " output requires a successful RAW capture.");
+            return;
+        }
         final FilmStock film = selectedFilm == null
                 ? new FilmStock("neutral", "Neutral", "No film look") : selectedFilm;
         final DevelopSettings settings = Prefs.settings(getApplicationContext(), film);
@@ -1289,13 +1352,20 @@ if (useRaw) {
     }
 
     private Uri publishDevelopedPhoto(File developed, String stamp, FilmStock film) throws IOException {
+        return publishDevelopedPhoto(developed, stamp, film, OutputFormat.JPEG);
+    }
+
+    private Uri publishDevelopedPhoto(File developed, String stamp, FilmStock film, String outputFormat)
+            throws IOException {
         ContentResolver resolver = getContentResolver();
         String safeFilmId = film.id.replaceAll("[^A-Za-z0-9_-]", "");
-        String fileName = "DRK_" + stamp + "_" + safeFilmId + ".jpg";
+        String extension = OutputFormat.extension(outputFormat);
+        String mimeType = OutputFormat.mimeType(outputFormat);
+        String fileName = "DRK_" + stamp + "_" + safeFilmId + "." + extension;
         ContentValues values = new ContentValues();
         values.put(MediaStore.Images.Media.DISPLAY_NAME, fileName);
         values.put(MediaStore.Images.Media.TITLE, fileName);
-        values.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
+        values.put(MediaStore.Images.Media.MIME_TYPE, mimeType);
 
         File legacyFile = null;
         if (Build.VERSION.SDK_INT >= 29) {
@@ -1329,7 +1399,9 @@ if (useRaw) {
                     throw new IOException("Could not publish developed photo");
                 }
             }
-            runOnUiThread(() -> refreshGalleryThumbnail(uri));
+            if (!OutputFormat.LINEAR_DNG.equals(outputFormat)) {
+                runOnUiThread(() -> refreshGalleryThumbnail(uri));
+            }
             return uri;
         } catch (IOException | RuntimeException e) {
             resolver.delete(uri, null, null);

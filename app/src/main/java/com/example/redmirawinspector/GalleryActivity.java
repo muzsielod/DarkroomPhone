@@ -90,11 +90,13 @@ public class GalleryActivity extends Activity {
         String selection;
         String[] selectionArgs;
         if (Build.VERSION.SDK_INT >= 29) {
-            selection = MediaStore.Images.Media.RELATIVE_PATH + "=?";
-            selectionArgs = new String[]{"DCIM/Darkroom Phone/"};
+            selection = MediaStore.Images.Media.RELATIVE_PATH + "=? AND "
+                    + MediaStore.Images.Media.MIME_TYPE + "!=?";
+            selectionArgs = new String[]{"DCIM/Darkroom Phone/", "image/x-adobe-dng"};
         } else {
-            selection = MediaStore.Images.Media.DATA + " LIKE ?";
-            selectionArgs = new String[]{"%/DCIM/Darkroom Phone/%"};
+            selection = MediaStore.Images.Media.DATA + " LIKE ? AND "
+                    + MediaStore.Images.Media.MIME_TYPE + "!=?";
+            selectionArgs = new String[]{"%/DCIM/Darkroom Phone/%", "image/x-adobe-dng"};
         }
 
         try (Cursor cursor = getContentResolver().query(
