@@ -5,7 +5,6 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ContentResolver;
 import android.content.ContentValues;
-import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -70,7 +69,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 public class CameraActivity extends Activity {
     private static final int CAMERA_PERMISSION = 70;
-    private static final int DIAGNOSTICS_EXPORT_REQUEST = 73;
     private static final int[] SLIDER_FIELDS = {0, 1, 2, 3, 4, 5, 6, 7};
     private static final String[] SLIDER_NAMES = {
             "Highlight tone", "Shadow tone", "Grain", "Detail",
@@ -91,7 +89,6 @@ public class CameraActivity extends Activity {
     private AspectRatioFrameLayout pictureArea;
     private Surface previewSurface;
     private Size previewSize;
-    private String pendingDiagnosticsExport;
 
     private CameraManager cameraManager;
     private HandlerThread cameraThread;
@@ -248,114 +245,12 @@ public class CameraActivity extends Activity {
 
     private void showSettingsMenu() {
         if (captureBusy.get()) return;
-        String[] options = {"Adjust", "Shutter", "Diagnostics"};
+        String[] options = {"Adjust", "Shutter"};
         new AlertDialog.Builder(this).setTitle("Settings")
                 .setItems(options, (dialog, which) -> {
                     if (which == 0) showFilmSettings();
                     else if (which == 1) chooseMinimumShutter();
-                    else if (which == 2) showDiagnostics();
                 }).show();
-    }
-
-    private void showDiagnostics() {
-        if (captureBusy.get()) return;
-        String report = buildDiagnosticsReport();
-        TextView content = new TextView(this);
-        content.setText(report);
-        content.setTextIsSelectable(true);
-        content.setTextSize(12);
-        content.setTextColor(0xffeeeeee);
-        content.setPadding(20, 12, 20, 12);
-        ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(0xff151515);
-        scroll.addView(content);
-        new AlertDialog.Builder(this).setTitle("Device diagnostics")
-                .setView(scroll)
-                .setPositiveButton("Export .txt", (dialog, which) -> {
-                    pendingDiagnosticsExport = report;
-                    Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
-                    intent.addCategory(Intent.CATEGORY_OPENABLE);
-                    intent.setType("text/plain");
-                    intent.putExtra(Intent.EXTRA_TITLE, "DarkroomPhone_Diagnostics.txt");
-                    try {
-                        startActivityForResult(intent, DIAGNOSTICS_EXPORT_REQUEST);
-                    } catch (Exception e) {
-                        showStatus("Could not open document picker: " + e.getMessage());
-                    }
-                })
-                .setNegativeButton("Close", null)
-                .show();
-    }
-
-    private String buildDiagnosticsReport() {
-        StringBuilder out = new StringBuilder(12000);
-        out.append("DARKROOM PHONE DIAGNOSTICS\n");
-        out.append("Generated: ").append(new SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", Locale.US)
-                .format(new Date())).append("\n\n");
-        out.append("[DEVICE]\n");
-        out.append("Manufacturer: ").append(Build.MANUFACTURER).append('\n');
-        out.append("Brand: ").append(Build.BRAND).append('\n');
-        out.append("Model: ").append(Build.MODEL).append('\n');
-        out.append("Device: ").append(Build.DEVICE).append('\n');
-        out.append("Product: ").append(Build.PRODUCT).append('\n');
-        out.append("Android: ").append(Build.VERSION.RELEASE).append('\n');
-        out.append("SDK: ").append(Build.VERSION.SDK_INT).append('\n');
-        out.append("Build ID: ").append(Build.DISPLAY).append('\n');
-        try {
-            android.content.pm.PackageInfo packageInfo =
-                    getPackageManager().getPackageInfo(getPackageName(), 0);
-            out.append("App version: ").append(packageInfo.versionName)
-                    .append(" (").append(packageInfo.versionCode).append(')').append('\n');
-        } catch (PackageManager.NameNotFoundException e) {
-            out.append("App version: unavailable (").append(e.getMessage()).append(')').append('\n');
-        }
-        out.append("Capture pipeline: RAW_SENSOR → DNG → LibRaw RGB16 → denoise / film → JPEG quality 100\n\n");
-
-        out.append("[CAMERA / RAW STREAMS]\n");
-        out.append("Active camera ID: ").append(cameraId == null ? "(not open)" : cameraId).append('\n');
-        out.append("RAW reader active: ").append(rawReader != null).append('\n');
-        if (characteristics != null) {
-            try {
-                android.util.Size pixelArray = characteristics.get(
-                        CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE);
-                out.append("Sensor pixel array: ").append(pixelArray).append('\n');
-                StreamConfigurationMap map = characteristics.get(
-                        CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
-                Size[] rawSizes = map == null ? null : map.getOutputSizes(ImageFormat.RAW_SENSOR);
-                out.append("Advertised RAW_SENSOR sizes: ");
-                appendDiagnosticSizes(out, rawSizes);
-                out.append('\n');
-int[] capabilities = characteristics.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES);
-                boolean rawCapability = false;
-                if (capabilities != null) {
-                    for (int capability : capabilities) {
-                        if (capability == CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW) {
-                            rawCapability = true;
-                            break;
-                        }
-                    }
-                }
-                out.append("Camera advertises RAW capability: ").append(rawCapability).append('\n');
-            } catch (Exception e) {
-                out.append("Camera metadata error: ").append(e).append('\n');
-            }
-        } else {
-            out.append("Camera characteristics: unavailable (camera not initialized)\n");
-        }
-        out.append("\n[NOTES]\n");
-        out.append("The capability listing is descriptive. Actual configure/input/muxer acceptance can still fail at capture time.\n");
-        return out.toString();
-    }
-
-    private static void appendDiagnosticSizes(StringBuilder out, Size[] sizes) {
-        if (sizes == null || sizes.length == 0) {
-            out.append("(none)");
-            return;
-        }
-        for (int i = 0; i < sizes.length; i++) {
-            if (i > 0) out.append(", ");
-            out.append(sizes[i].getWidth()).append('x').append(sizes[i].getHeight());
-        }
     }
 
     private void openGalleryChooser() {
@@ -889,28 +784,6 @@ super.onDestroy();
             }, cameraHandler);
         } catch (Exception e) {
             showStatus("RAW camera session setup failed: " + e.getMessage());
-        }
-    }
-
-    @Override protected void onActivityResult(int requestCode, int resultCode,
-            android.content.Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == DIAGNOSTICS_EXPORT_REQUEST) {
-            String report = pendingDiagnosticsExport;
-            pendingDiagnosticsExport = null;
-            if (resultCode == RESULT_OK && data != null && data.getData() != null && report != null) {
-                try (OutputStream output = getContentResolver().openOutputStream(data.getData())) {
-                    if (output == null) throw new IOException("Cannot open selected diagnostics file");
-                    output.write(report.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                    output.flush();
-                    showStatus("Diagnostics exported successfully");
-                } catch (Exception e) {
-                    showStatus("Diagnostics export failed: " + e.getMessage());
-                }
-            } else {
-                showStatus("Diagnostics export cancelled");
-            }
-            return;
         }
     }
 
