@@ -305,29 +305,29 @@ public class CameraActivity extends Activity {
 
     private String buildDiagnosticsReport() {
         StringBuilder out = new StringBuilder(12000);
-        out.append("DARKROOM PHONE DIAGNOSTICS\\n");
+        out.append("DARKROOM PHONE DIAGNOSTICS\n");
         out.append("Generated: ").append(new SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", Locale.US)
-                .format(new Date())).append("\\n\\n");
-        out.append("[DEVICE]\\n");
-        out.append("Manufacturer: ").append(Build.MANUFACTURER).append('\\n');
-        out.append("Brand: ").append(Build.BRAND).append('\\n');
-        out.append("Model: ").append(Build.MODEL).append('\\n');
-        out.append("Device: ").append(Build.DEVICE).append('\\n');
-        out.append("Product: ").append(Build.PRODUCT).append('\\n');
-        out.append("Android: ").append(Build.VERSION.RELEASE).append('\\n');
-        out.append("SDK: ").append(Build.VERSION.SDK_INT).append('\\n');
-        out.append("Build ID: ").append(Build.DISPLAY).append('\\n');
-        out.append("App version: 1.2 (3)\\n");
-        out.append("Selected output: ").append(Prefs.outputFormat(getApplicationContext())).append("\\n\\n");
+                .format(new Date())).append("\n\n");
+        out.append("[DEVICE]\n");
+        out.append("Manufacturer: ").append(Build.MANUFACTURER).append('\n');
+        out.append("Brand: ").append(Build.BRAND).append('\n');
+        out.append("Model: ").append(Build.MODEL).append('\n');
+        out.append("Device: ").append(Build.DEVICE).append('\n');
+        out.append("Product: ").append(Build.PRODUCT).append('\n');
+        out.append("Android: ").append(Build.VERSION.RELEASE).append('\n');
+        out.append("SDK: ").append(Build.VERSION.SDK_INT).append('\n');
+        out.append("Build ID: ").append(Build.DISPLAY).append('\n');
+        out.append("App version: 1.2 (3)\n");
+        out.append("Selected output: ").append(Prefs.outputFormat(getApplicationContext())).append("\n\n");
 
-        out.append("[CAMERA / RAW STREAMS]\\n");
-        out.append("Active camera ID: ").append(cameraId == null ? "(not open)" : cameraId).append('\\n');
-        out.append("RAW reader active: ").append(rawReader != null).append('\\n');
+        out.append("[CAMERA / RAW STREAMS]\n");
+        out.append("Active camera ID: ").append(cameraId == null ? "(not open)" : cameraId).append('\n');
+        out.append("RAW reader active: ").append(rawReader != null).append('\n');
         if (characteristics != null) {
             try {
                 android.util.Size pixelArray = characteristics.get(
                         CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE);
-                out.append("Sensor pixel array: ").append(pixelArray).append('\\n');
+                out.append("Sensor pixel array: ").append(pixelArray).append('\n');
                 StreamConfigurationMap map = characteristics.get(
                         CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
                 Size[] rawSizes = map == null ? null : map.getOutputSizes(ImageFormat.RAW_SENSOR);
@@ -337,19 +337,19 @@ public class CameraActivity extends Activity {
                     if (i > 0) out.append(", ");
                     out.append(rawSizes[i].getWidth()).append('x').append(rawSizes[i].getHeight());
                 }
-                out.append('\\n');
+                out.append('\n');
             } catch (Exception e) {
-                out.append("Camera metadata error: ").append(e).append('\\n');
+                out.append("Camera metadata error: ").append(e).append('\n');
             }
         } else {
-            out.append("Camera characteristics: unavailable (camera not initialized)\\n");
+            out.append("Camera characteristics: unavailable (camera not initialized)\n");
         }
-        out.append("\\n[HEVC ENCODERS]\\n");
+        out.append("\n[HEVC ENCODERS]\n");
         out.append("Required HEVC Main 10 profile ID: ")
-                .append(MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10).append('\\n');
-        out.append("P010 color format ID: 54 (0x36)\\n");
+                .append(MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10).append('\n');
+        out.append("P010 color format ID: 54 (0x36)\n");
         if (Build.VERSION.SDK_INT < 21) {
-            out.append("MediaCodec enumeration unavailable on this Android version.\\n");
+            out.append("MediaCodec enumeration unavailable on this Android version.\n");
             return out.toString();
         }
         try {
@@ -360,15 +360,15 @@ public class CameraActivity extends Activity {
                 for (String type : info.getSupportedTypes()) {
                     if (!MediaFormat.MIMETYPE_VIDEO_HEVC.equalsIgnoreCase(type)) continue;
                     hevcEncoders++;
-                    out.append("\\nEncoder: ").append(info.getName()).append('\\n');
+                    out.append("\nEncoder: ").append(info.getName()).append('\n');
                     out.append("  Hardware accelerated: ");
                     if (Build.VERSION.SDK_INT >= 29) out.append(info.isHardwareAccelerated());
                     else out.append("(API 29+ only)");
-                    out.append('\\n');
+                    out.append('\n');
                     out.append("  Vendor codec: ");
                     if (Build.VERSION.SDK_INT >= 29) out.append(info.isVendor());
                     else out.append("(API 29+ only)");
-                    out.append('\\n');
+                    out.append('\n');
                     try {
                         MediaCodecInfo.CodecCapabilities caps = info.getCapabilitiesForType(type);
                         boolean main10 = false, p010 = false;
@@ -380,7 +380,7 @@ public class CameraActivity extends Activity {
                             out.append(level.profile).append("/level ").append(level.level);
                             if (level.profile == MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10) main10 = true;
                         }
-                        out.append('\\n');
+                        out.append('\n');
                         out.append("  Color formats: ");
                         if (caps.colorFormats == null || caps.colorFormats.length == 0) out.append("(none listed)");
                         else for (int i = 0; i < caps.colorFormats.length; i++) {
@@ -389,34 +389,34 @@ public class CameraActivity extends Activity {
                             out.append(color);
                             if (color == 0x36) { out.append(" (P010)"); p010 = true; }
                         }
-                        out.append('\\n');
-                        out.append("  Advertises Main 10: ").append(main10).append('\\n');
-                        out.append("  Advertises P010: ").append(p010).append('\\n');
+                        out.append('\n');
+                        out.append("  Advertises Main 10: ").append(main10).append('\n');
+                        out.append("  Advertises P010: ").append(p010).append('\n');
                         MediaCodecInfo.VideoCapabilities video = caps.getVideoCapabilities();
                         if (video != null) {
-                            out.append("  Width range: ").append(video.getSupportedWidths()).append('\\n');
-                            out.append("  Height range: ").append(video.getSupportedHeights()).append('\\n');
-                            out.append("  Width alignment: ").append(video.getWidthAlignment()).append('\\n');
-                            out.append("  Height alignment: ").append(video.getHeightAlignment()).append('\\n');
-                            out.append("  Bitrate range: ").append(video.getBitrateRange()).append('\\n');
+                            out.append("  Width range: ").append(video.getSupportedWidths()).append('\n');
+                            out.append("  Height range: ").append(video.getSupportedHeights()).append('\n');
+                            out.append("  Width alignment: ").append(video.getWidthAlignment()).append('\n');
+                            out.append("  Height alignment: ").append(video.getHeightAlignment()).append('\n');
+                            out.append("  Bitrate range: ").append(video.getBitrateRange()).append('\n');
                             out.append("  Supports 4080x3060 @ 1fps: ")
-                                    .append(video.areSizeAndRateSupported(4080, 3060, 1.0)).append('\\n');
+                                    .append(video.areSizeAndRateSupported(4080, 3060, 1.0)).append('\n');
                             out.append("  Supports 1920x1080 @ 1fps: ")
-                                    .append(video.areSizeAndRateSupported(1920, 1080, 1.0)).append('\\n');
-                        } else out.append("  Video capabilities: unavailable\\n");
+                                    .append(video.areSizeAndRateSupported(1920, 1080, 1.0)).append('\n');
+                        } else out.append("  Video capabilities: unavailable\n");
                     } catch (Exception e) {
-                        out.append("  Capability query failed: ").append(e).append('\\n');
+                        out.append("  Capability query failed: ").append(e).append('\n');
                     }
                 }
             }
-            out.append("\\nHEVC encoder count: ").append(hevcEncoders).append('\\n');
-            if (hevcEncoders == 0) out.append("No HEVC encoder is exposed by MediaCodec.\\n");
+            out.append("\nHEVC encoder count: ").append(hevcEncoders).append('\n');
+            if (hevcEncoders == 0) out.append("No HEVC encoder is exposed by MediaCodec.\n");
         } catch (Exception e) {
-            out.append("Codec enumeration failed: ").append(e).append('\\n');
+            out.append("Codec enumeration failed: ").append(e).append('\n');
         }
-        out.append("\\n[NOTES]\\n");
-        out.append("The capability listing is descriptive. Actual configure/input/muxer acceptance can still fail at capture time.\\n");
-        out.append("P010 is reported as color format integer 54 (0x36).\\n");
+        out.append("\n[NOTES]\n");
+        out.append("The capability listing is descriptive. Actual configure/input/muxer acceptance can still fail at capture time.\n");
+        out.append("P010 is reported as color format integer 54 (0x36).\n");
         return out.toString();
     }
 
