@@ -68,17 +68,6 @@ public class Prefs {
         if (!saved) throw new IllegalStateException("Could not save film settings for " + stock.id);
     }
 
-    public static String outputFormat(Context c) {
-        String value = sp(c).getString("output_format", OutputFormat.JPEG);
-        return OutputFormat.isValid(value) ? value : OutputFormat.JPEG;
-    }
-
-    public static void setOutputFormat(Context c, String value) {
-        if (!OutputFormat.isValid(value)) throw new IllegalArgumentException("Invalid output format");
-        if (!sp(c).edit().putString("output_format", value).commit())
-            throw new IllegalStateException("Could not save output format");
-    }
-
     public static boolean fullRes(Context c) { return sp(c).getBoolean("fullres", false); }
     public static void setFullRes(Context c, boolean v) { sp(c).edit().putBoolean("fullres", v).commit(); }
     public static boolean dateImprint(Context c) { return dateImprint(sp(c)); }
