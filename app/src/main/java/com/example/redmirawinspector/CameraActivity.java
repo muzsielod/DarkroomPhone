@@ -51,7 +51,6 @@ import org.darkroom.FilmCatalog;
 import org.darkroom.FilmStock;
 import org.darkroom.Pipeline;
 import org.darkroom.Prefs;
-import org.darkroom.OutputFormat;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -977,7 +976,7 @@ super.onDestroy();
                     failRawCapture("RAW capture failed (reason " + failure.getReason() + ")");
                 }
             }, cameraHandler);
-            showStatus(useRaw ? "Capturing RAW…" : "Capturing JPEG…");
+            showStatus("Capturing DNG…");
         } catch (CameraAccessException | IllegalArgumentException e) {
             failRawCapture("RAW capture request failed: " + e.getMessage());
         }
