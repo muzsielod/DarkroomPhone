@@ -6,8 +6,6 @@ That Android port packages LibRaw 0.22.3. The pristine upstream archive is https
 
 The GitHub Actions workflow checks out the exact Android-port commit, builds its JNI library with Android NDK 29.0.13846066 for `arm64-v8a`, and packages `liblibraw.so` into the APK. JNI declarations are in `app/src/main/java/com/tssystems/Libraw.java`.
 
+The project applies a small JNI adapter patch at build time. It exposes the 16-bit RGB output and LibRaw's FBDD noise-reduction setting. The RAW decoder enables FBDD level 1 (light reduction) before demosaicing, then returns 16-bit sRGB samples to the Darkroom film pipeline.
+
 LibRaw is dual-licensed under LGPL-2.1 or CDDL-1.0. This project uses the LGPL-2.1 option. Upstream license and copyright notices are included in app assets. The pinned source repository contains the corresponding source and build scripts. Native-library modifications must be redistributed in compliance with LGPL-2.1, including applicable source and relinking obligations.
-
-## Current decoder limitation
-
-The current JNI adapter returns 8-bit sRGB pixels and passes them through a temporary JPEG into the existing Darkroom film pipeline. This integrates genuine DNG demosaicing, but is not yet a high-bit-depth RAW pipeline. A later stage must expose 16-bit/float RGB and adapt the film-processing pipeline to preserve precision end-to-end.
