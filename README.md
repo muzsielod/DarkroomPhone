@@ -24,13 +24,13 @@ For source JPEGs of at least 150 MP, the processing pipeline reduces each dimens
 
 ## Developed output formats
 
-Choose **Output Format** in Settings. JPEG (8-bit) is the default. HEIF uses the bundled libheif + x265 software encoder to create a genuine HEVC Main 10, 10-bit HEIC image. It is independent of the Qualcomm hardware encoder's supported-size limits and can encode the full 4080 × 3060 (12.48 MP) RAW-developed image without downscaling. The native encoder converts the film-processed 16-bit RGB rows to full-range BT.709 YCbCr 4:2:0 10-bit before encoding. Software encoding is CPU-intensive and may take longer, use more battery, and warm the phone; the x265 ultrafast preset and grain tune are used to keep processing practical while preserving the film texture. Linear DNG is a developed three-channel `LinearRaw` DNG in linear-light sRGB, not the untouched Bayer sensor capture. Both non-JPEG formats require a successful rear-camera RAW capture. If HEIF encoding fails (including native memory or codec errors), Darkroom Phone reuses the already-decoded RAW pixels to save an explicitly reported JPEG fallback; if RAW capture/decoding itself fails, it captures a JPEG fallback. Linear DNG is not silently replaced with JPEG. Files always use the extension and MIME type matching the actual encoded format. High Res mode uses Xiaomi Camera directly and therefore remains JPEG-only.
+JPEG (8-bit) is the default developed output. The rear-camera RAW path develops the captured DNG through LibRaw and the existing 16-bit film pipeline, then writes the final JPEG. JPEG encoding quality is set to 95. Linear DNG remains available as an optional developed three-channel `LinearRaw` DNG in linear-light sRGB; it is not the untouched Bayer sensor capture and requires a successful rear-camera RAW capture. If RAW capture or decoding fails, the app explicitly captures a JPEG fallback. Files use the extension and MIME type matching the actual output. High Res mode uses Xiaomi Camera directly and therefore remains JPEG-only.
 
 ## Save behavior
 
 1. Frame the shot in the live camera preview and tap Darkroom Phone's shutter. Normal captures through Camera2; High Res hands off to Xiaomi Camera for a 200 MP JPEG.
 2. Keep the DNG, decoded intermediate and/or imported source temporarily in the app's private cache.
-3. Develop on a background worker. The rear RAW path keeps 16-bit sRGB samples through the film effects. JPEG output is encoded at 8-bit; HEIF output uses the bundled x265 Main 10 software encoder through libheif; Linear DNG output writes 16-bit linear-light sRGB samples with DNG LinearRaw metadata.
+3. Develop on a background worker. The rear RAW path keeps 16-bit sRGB samples through the film effects. JPEG output is encoded at 8-bit quality 95; Linear DNG output writes 16-bit linear-light sRGB samples with DNG LinearRaw metadata.
 4. Save only the selected developed output to `DCIM/Darkroom Phone`.
 5. Delete temporary DNG, source and intermediate files.
 
@@ -42,8 +42,8 @@ The Normal mode uses standard Camera2 streams. On the tested Redmi Note 14 Pro+ 
 
 ## Build
 
-Pushes to `main` build a debug APK through GitHub Actions. The workflow builds the pinned LibRaw JNI library and the native HEIF encoder for `arm64-v8a` with Android NDK 29.0.13846066. The HEIF build uses x265 4.3 configured for 10-bit Main 10 and libheif 1.23.7 with its built-in x265 backend. Download the `Darkroom-Phone-debug` artifact from the completed workflow run.
+Pushes to `main` build a debug APK through GitHub Actions. The workflow builds the pinned LibRaw JNI library for `arm64-v8a` with Android NDK 29.0.13846066, then runs `gradle assembleDebug`. Download the `Darkroom-Phone-debug` artifact from the completed workflow run.
 
 ## Licensing
 
-Starting with this release, Darkroom Phone's own application code and film profiles are distributed under GNU GPL version 3 or later. See [LICENSE](LICENSE). Earlier releases retain the licence terms under which they were published. The bundled HEIF implementation uses x265 4.3 under GPL-2.0-or-later (with this combined application distributed under GPL-3.0-or-later) and libheif 1.23.7 under LGPL-3.0-or-later. Their licence texts and notices are included in app assets; pinned source revisions and native build settings are documented in [third_party/HEIF/README.md](third_party/HEIF/README.md). LibRaw is dual-licensed; this build uses its LGPL-2.1 option. Its Android port statically links Independent JPEG Group software; the required IJG notice is retained. LibRaw and IJG licence/copyright notices remain in app assets, and the Android port source is pinned and documented in [third_party/LibRaw/README.md](third_party/LibRaw/README.md).
+Darkroom Phone's application code and film profiles are distributed under GNU GPL version 3 or later. See [LICENSE](LICENSE). LibRaw is dual-licensed; this build uses its LGPL-2.1 option. Its Android port statically links Independent JPEG Group software; the required IJG notice is retained. LibRaw and IJG licence/copyright notices remain in app assets, and the Android port source is pinned and documented in [third_party/LibRaw/README.md](third_party/LibRaw/README.md).
