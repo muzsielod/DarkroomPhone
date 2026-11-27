@@ -3,6 +3,8 @@ package org.darkroom;
 import android.media.MediaCodec;
 import android.media.MediaCodecInfo;
 import android.media.MediaCodecList;
+import android.media.Image;
+import android.graphics.ImageFormat;
 import android.media.MediaFormat;
 import android.media.MediaMuxer;
 import android.os.Build;
@@ -203,18 +205,18 @@ public final class Heif10Writer {
                 if (!inputQueued) {
                     int inputIndex = codec.dequeueInputBuffer(10_000);
                     if (inputIndex >= 0) {
-                        ByteBuffer input = codec.getInputBuffer(inputIndex);
-                        if (input == null || input.capacity() < frameBytes) {
-                            throw new IOException("HEIF encoder input buffer is too small for P010 frame");
+                        Image inputImage = codec.getInputImage(inputIndex);
+                        if (inputImage == null) {
+                            throw new IOException("HEIF encoder did not expose a P010 input Image");
                         }
-                        input.clear();
-                        ByteBuffer source = p010.duplicate();
-                        source.position(0);
-                        source.limit(frameBytes);
-                        input.put(source);
-                        codec.queueInputBuffer(inputIndex, 0, frameBytes, 0,
-                                MediaCodec.BUFFER_FLAG_END_OF_STREAM);
-                        inputQueued = true;
+                        try {
+                            copyP010ToImage(inputImage);
+                            codec.queueInputBuffer(inputIndex, 0, frameBytes, 0,
+                                    MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+                            inputQueued = true;
+                        } finally {
+                            inputImage.close();
+                        }
                     }
                 }
                 int outputIndex = codec.dequeueOutputBuffer(info, 10_000);
@@ -265,6 +267,49 @@ public final class Heif10Writer {
                 muxer.release();
             }
             if (!success && output.exists()) output.delete();
+        }
+    }
+
+    /** Copy packed P010 into Image planes using their reported row/pixel strides. */
+    private void copyP010ToImage(Image image) throws IOException {
+        if (image.getFormat() != ImageFormat.YCBCR_P010
+                || image.getWidth() != width || image.getHeight() != height) {
+            throw new IOException("HEIF encoder input Image is not the expected P010 size and format");
+        }
+        Image.Plane[] planes = image.getPlanes();
+        if (planes == null || planes.length != 3) {
+            throw new IOException("P010 input Image did not expose Y, U and V planes");
+        }
+        ByteBuffer source = p010.duplicate().order(ByteOrder.LITTLE_ENDIAN);
+        copyPlane(source, 0, planes[0], width, height, 2, 2, width * 2);
+        int chromaBase = width * height * 2;
+        copyPlane(source, chromaBase, planes[1], width / 2, height / 2, 4, 2, width * 2);
+        copyPlane(source, chromaBase + 2, planes[2], width / 2, height / 2, 4, 2, width * 2);
+    }
+
+    private static void copyPlane(ByteBuffer source, int sourceBase, Image.Plane plane,
+            int planeWidth, int planeHeight, int sourcePixelStride, int sampleBytes,
+            int sourceRowStride) throws IOException {
+        ByteBuffer destination = plane.getBuffer().duplicate().order(ByteOrder.LITTLE_ENDIAN);
+        int base = destination.position();
+        int destinationRowStride = plane.getRowStride();
+        int destinationPixelStride = plane.getPixelStride();
+        if (destinationRowStride <= 0 || destinationPixelStride < sampleBytes
+                || planeWidth <= 0 || planeHeight <= 0) {
+            throw new IOException("HEIF encoder returned invalid P010 plane strides");
+        }
+        long required = (long) base + (long) (planeHeight - 1) * destinationRowStride
+                + (long) (planeWidth - 1) * destinationPixelStride + sampleBytes;
+        if (required > destination.limit()) {
+            throw new IOException("HEIF encoder P010 plane buffer is too small");
+        }
+        for (int y = 0; y < planeHeight; y++) {
+            int srcRow = sourceBase + y * sourceRowStride;
+            int dstRow = base + y * destinationRowStride;
+            for (int x = 0; x < planeWidth; x++) {
+                short sample = source.getShort(srcRow + x * sourcePixelStride);
+                destination.putShort(dstRow + x * destinationPixelStride, sample);
+            }
         }
     }
 
