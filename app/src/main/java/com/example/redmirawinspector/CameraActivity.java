@@ -24,9 +24,6 @@ import android.hardware.camera2.TotalCaptureResult;
 import android.hardware.camera2.params.StreamConfigurationMap;
 import android.media.Image;
 import android.media.ImageReader;
-import android.media.MediaCodecInfo;
-import android.media.MediaCodecList;
-import android.media.MediaFormat;
 import android.graphics.SurfaceTexture;
 import android.net.Uri;
 import android.os.Build;
@@ -50,7 +47,6 @@ import android.widget.SeekBar;
 import android.widget.TextView;
 
 import org.darkroom.DevelopSettings;
-import org.darkroom.Heif10Writer;
 import org.darkroom.FilmCatalog;
 import org.darkroom.FilmStock;
 import org.darkroom.Pipeline;
@@ -342,21 +338,7 @@ public class CameraActivity extends Activity {
                 out.append("Advertised RAW_SENSOR sizes: ");
                 appendDiagnosticSizes(out, rawSizes);
                 out.append('\n');
-                if (Build.VERSION.SDK_INT >= 29) {
-                    out.append("HEIC format constant: ").append(ImageFormat.HEIC).append('\n');
-                    Size[] heicSizes = map == null ? null : map.getOutputSizes(ImageFormat.HEIC);
-                    out.append("Advertised HEIC output sizes: ");
-                    appendDiagnosticSizes(out, heicSizes);
-                    out.append('\n');
-                    Size[] highResHeic = map == null ? null : map.getHighResolutionOutputSizes(ImageFormat.HEIC);
-                    out.append("High-resolution HEIC output sizes: ");
-                    appendDiagnosticSizes(out, highResHeic);
-                    out.append('\n');
-                    appendHeicStreamDurations(out, map, heicSizes, "HEIC");
-                } else {
-                    out.append("HEIC camera output query requires Android 10/API 29 or newer.\n");
-                }
-                int[] capabilities = characteristics.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES);
+int[] capabilities = characteristics.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES);
                 boolean rawCapability = false;
                 if (capabilities != null) {
                     for (int capability : capabilities) {
@@ -373,83 +355,8 @@ public class CameraActivity extends Activity {
         } else {
             out.append("Camera characteristics: unavailable (camera not initialized)\n");
         }
-        out.append("\n[HEVC ENCODERS]\n");
-        out.append("Bundled software HEVC Main 10 encoder (x265): ")
-                .append(Heif10Writer.isEncoderAvailable() ? "available" : "unavailable").append('\n');
-        out.append("Last HEIF post-encode verification: ")
-                .append(Heif10Writer.getLastVerification()).append('\n');
-        out.append("Required HEVC Main 10 profile ID: ")
-                .append(MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10).append('\n');
-        out.append("P010 color format ID: 54 (0x36)\n");
-        if (Build.VERSION.SDK_INT < 21) {
-            out.append("MediaCodec enumeration unavailable on this Android version.\n");
-            return out.toString();
-        }
-        try {
-            MediaCodecInfo[] codecs = new MediaCodecList(MediaCodecList.ALL_CODECS).getCodecInfos();
-            int hevcEncoders = 0;
-            for (MediaCodecInfo info : codecs) {
-                if (!info.isEncoder()) continue;
-                for (String type : info.getSupportedTypes()) {
-                    if (!MediaFormat.MIMETYPE_VIDEO_HEVC.equalsIgnoreCase(type)) continue;
-                    hevcEncoders++;
-                    out.append("\nEncoder: ").append(info.getName()).append('\n');
-                    out.append("  Hardware accelerated: ");
-                    if (Build.VERSION.SDK_INT >= 29) out.append(info.isHardwareAccelerated());
-                    else out.append("(API 29+ only)");
-                    out.append('\n');
-                    out.append("  Vendor codec: ");
-                    if (Build.VERSION.SDK_INT >= 29) out.append(info.isVendor());
-                    else out.append("(API 29+ only)");
-                    out.append('\n');
-                    try {
-                        MediaCodecInfo.CodecCapabilities caps = info.getCapabilitiesForType(type);
-                        boolean main10 = false, p010 = false;
-                        out.append("  Profiles: ");
-                        if (caps.profileLevels == null || caps.profileLevels.length == 0) out.append("(none listed)");
-                        else for (int i = 0; i < caps.profileLevels.length; i++) {
-                            MediaCodecInfo.CodecProfileLevel level = caps.profileLevels[i];
-                            if (i > 0) out.append(", ");
-                            out.append(level.profile).append("/level ").append(level.level);
-                            if (level.profile == MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10) main10 = true;
-                        }
-                        out.append('\n');
-                        out.append("  Color formats: ");
-                        if (caps.colorFormats == null || caps.colorFormats.length == 0) out.append("(none listed)");
-                        else for (int i = 0; i < caps.colorFormats.length; i++) {
-                            int color = caps.colorFormats[i];
-                            if (i > 0) out.append(", ");
-                            out.append(color);
-                            if (color == 0x36) { out.append(" (P010)"); p010 = true; }
-                        }
-                        out.append('\n');
-                        out.append("  Advertises Main 10: ").append(main10).append('\n');
-                        out.append("  Advertises P010: ").append(p010).append('\n');
-                        MediaCodecInfo.VideoCapabilities video = caps.getVideoCapabilities();
-                        if (video != null) {
-                            out.append("  Width range: ").append(video.getSupportedWidths()).append('\n');
-                            out.append("  Height range: ").append(video.getSupportedHeights()).append('\n');
-                            out.append("  Width alignment: ").append(video.getWidthAlignment()).append('\n');
-                            out.append("  Height alignment: ").append(video.getHeightAlignment()).append('\n');
-                            out.append("  Bitrate range: ").append(video.getBitrateRange()).append('\n');
-                            out.append("  Supports 4080x3060 @ 1fps: ")
-                                    .append(video.areSizeAndRateSupported(4080, 3060, 1.0)).append('\n');
-                            out.append("  Supports 1920x1080 @ 1fps: ")
-                                    .append(video.areSizeAndRateSupported(1920, 1080, 1.0)).append('\n');
-                        } else out.append("  Video capabilities: unavailable\n");
-                    } catch (Exception e) {
-                        out.append("  Capability query failed: ").append(e).append('\n');
-                    }
-                }
-            }
-            out.append("\nHEVC encoder count: ").append(hevcEncoders).append('\n');
-            if (hevcEncoders == 0) out.append("No HEVC encoder is exposed by MediaCodec.\n");
-        } catch (Exception e) {
-            out.append("Codec enumeration failed: ").append(e).append('\n');
-        }
         out.append("\n[NOTES]\n");
         out.append("The capability listing is descriptive. Actual configure/input/muxer acceptance can still fail at capture time.\n");
-        out.append("P010 is reported as color format integer 54 (0x36).\n");
         return out.toString();
     }
 
@@ -464,28 +371,10 @@ public class CameraActivity extends Activity {
         }
     }
 
-    private static void appendHeicStreamDurations(StringBuilder out,
-            StreamConfigurationMap map, Size[] sizes, String label) {
-        if (map == null || sizes == null || sizes.length == 0) return;
-        out.append(label).append(" stream durations (ns):\n");
-        for (Size size : sizes) {
-            try {
-                long min = map.getOutputMinFrameDuration(ImageFormat.HEIC, size);
-                long stall = map.getOutputStallDuration(ImageFormat.HEIC, size);
-                out.append("  ").append(size.getWidth()).append('x')
-                        .append(size.getHeight()).append(": minFrame=")
-                        .append(min).append(", stall=").append(stall).append('\n');
-            } catch (IllegalArgumentException e) {
-                out.append("  ").append(size).append(": duration unavailable (")
-                        .append(e.getMessage()).append(")\n");
-            }
-        }
-    }
-
     private void chooseOutputFormat() {
         if (captureBusy.get()) return;
-        String[] labels = {"JPEG  •  8-bit", "HEIF  •  10-bit", "Linear DNG  •  16-bit"};
-        String[] values = {OutputFormat.JPEG, OutputFormat.HEIF_10, OutputFormat.LINEAR_DNG};
+        String[] labels = {"JPEG  •  8-bit", "Linear DNG  •  16-bit"};
+        String[] values = {OutputFormat.JPEG, OutputFormat.LINEAR_DNG};
         String selectedValue = Prefs.outputFormat(getApplicationContext());
         int selected = 0;
         for (int i = 0; i < values.length; i++) if (values[i].equals(selectedValue)) selected = i;
@@ -493,13 +382,10 @@ public class CameraActivity extends Activity {
                 .setSingleChoiceItems(labels, selected, (dialog, which) -> {
                     String chosen = values[which];
                     if (!OutputFormat.JPEG.equals(chosen) && rawReader == null) {
-                        showStatus("HEIF and Linear DNG require the rear camera's RAW stream");
+                        showStatus("Linear DNG requires the rear camera's RAW stream");
                         dialog.dismiss();
                         return;
                     }
-                    // Save the user's selection even if this device's HEVC Main 10 encoder
-                    // has not yet been proven usable. The capture path performs the real
-                    // encode attempt and reports a JPEG fallback reason if it fails.
                     try {
                         Prefs.setOutputFormat(getApplicationContext(), chosen);
                         showStatus("Output format: " + OutputFormat.title(chosen));
@@ -1242,7 +1128,7 @@ lastAutoExposureNs = 0;
     private void capturePhoto() {
         String requestedOutput = Prefs.outputFormat(getApplicationContext());
         if (!OutputFormat.JPEG.equals(requestedOutput) && (frontCamera || rawReader == null)) {
-            showStatus("HEIF and Linear DNG require a successful rear-camera RAW capture");
+            showStatus("Linear DNG requires a successful rear-camera RAW capture");
             return;
         }
         if (captureMode == CAPTURE_MODE_HIGH_RES && !OutputFormat.JPEG.equals(requestedOutput)) {
@@ -1447,42 +1333,21 @@ if (useRaw) {
                     showStatus("Demosaicing RAW to 16-bit RGB with LibRaw…");
                     RawDngDecoder.DecodedRgb16 decoded = RawDngDecoder.decodeToRgb16(dngTemp);
                     String savedFormat = outputFormat;
-                    String heifFallbackReason = null;
                     try {
                         developedTemp = File.createTempFile("darkroom-developed-",
                                 "." + OutputFormat.extension(outputFormat), getCacheDir());
                         File scratch = new File(getCacheDir(), "darkroom-work");
-                        try {
-                            Pipeline.processRawRgb16(getApplicationContext(), decoded.pixels,
-                                    decoded.width, decoded.height, developedTemp, scratch,
-                                    film, settings, new Pipeline.Progress() {
-                                private int lastPercent = -1;
-                                @Override public void onStage(String stage, int percent) {
-                                    if (percent == lastPercent) return;
-                                    lastPercent = percent;
-                                    showStatus(film.name + "  •  " + stage + " " + percent + "%");
-                                }
-                                @Override public boolean isCancelled() { return false; }
-                            }, outputFormat);
-                        } catch (IOException heifError) {
-                            if (!OutputFormat.HEIF_10.equals(outputFormat)) throw heifError;
-                            heifFallbackReason = heifError.getMessage();
-                            if (developedTemp.exists()) developedTemp.delete();
-                            developedTemp = File.createTempFile("darkroom-developed-fallback-", ".jpg", getCacheDir());
-                            showStatus("10-bit HEIF could not be encoded; developing JPEG fallback…");
-                            Pipeline.processRawRgb16(getApplicationContext(), decoded.pixels,
-                                    decoded.width, decoded.height, developedTemp, scratch,
-                                    film, settings, new Pipeline.Progress() {
-                                private int lastPercent = -1;
-                                @Override public void onStage(String stage, int percent) {
-                                    if (percent == lastPercent) return;
-                                    lastPercent = percent;
-                                    showStatus("JPEG fallback  •  " + stage + " " + percent + "%");
-                                }
-                                @Override public boolean isCancelled() { return false; }
-                            }, OutputFormat.JPEG);
-                            savedFormat = OutputFormat.JPEG;
-                        }
+                        Pipeline.processRawRgb16(getApplicationContext(), decoded.pixels,
+                                decoded.width, decoded.height, developedTemp, scratch,
+                                film, settings, new Pipeline.Progress() {
+                            private int lastPercent = -1;
+                            @Override public void onStage(String stage, int percent) {
+                                if (percent == lastPercent) return;
+                                lastPercent = percent;
+                                showStatus(film.name + "  •  " + stage + " " + percent + "%");
+                            }
+                            @Override public boolean isCancelled() { return false; }
+                        }, outputFormat);
                     } finally {
                         Arrays.fill(decoded.pixels, (short) 0);
                     }
@@ -1491,13 +1356,8 @@ if (useRaw) {
                     String captureNote = flashOverrodeMinShutter
                             ? "  •  flash may override min shutter"
                             : manualShutterIsoCapped ? "  •  ISO limit reached" : "";
-                    if (heifFallbackReason != null) {
-                        finishCapture("HEIF 10-bit unavailable (" + heifFallbackReason
-                                + "). Saved JPEG fallback  •  " + film.name + captureNote);
-                    } else {
-                        finishCapture("Saved " + OutputFormat.title(savedFormat) +
-                                " RAW-developed photo  •  " + film.name + captureNote);
-                    }
+                    finishCapture("Saved " + OutputFormat.title(savedFormat) +
+                            " RAW-developed photo  •  " + film.name + captureNote);
                 } catch (Exception | LinkageError | OutOfMemoryError e) {
                     captureJpegFallback("RAW development failed: " + e.getMessage());
                 } finally {
