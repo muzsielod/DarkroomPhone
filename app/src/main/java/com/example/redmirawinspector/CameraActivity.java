@@ -9,7 +9,6 @@ import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.drawable.BitmapDrawable;
-import android.graphics.Matrix;
 import android.graphics.RectF;
 import android.graphics.ImageFormat;
 import android.hardware.camera2.CameraAccessException;
@@ -165,20 +164,10 @@ public class CameraActivity extends Activity {
                 else if (orientation < 135) rounded = 90;
                 else if (orientation < 225) rounded = 180;
                 else rounded = 270;
+                // Physical rotation is used only for saved-photo orientation.
+                // Do not rotate the TextureView: doing so rotates an already
+                // oriented camera stream a second time.
                 deviceOrientation = rounded;
-                boolean landscape = rounded == 90 || rounded == 270;
-                if (pictureArea != null) pictureArea.setPreviewLandscape(landscape);
-                if (previewView != null) {
-                    // Keep the preview surface aligned with the physical device.
-                    // The view is measured with swapped bounds in landscape; do
-                    // not rotate the camera buffer a second time in its matrix.
-                    previewView.setRotation(!landscape ? 0f : (rounded == 90 ? 270f : 90f));
-                    previewView.post(() -> {
-                        if (previewView != null && previewView.isAvailable()) {
-                            configurePreviewTransform(previewView.getWidth(), previewView.getHeight());
-                        }
-                    });
-                }
             }
         };
         buildInterface();
@@ -207,9 +196,7 @@ public class CameraActivity extends Activity {
             @Override public void onSurfaceTextureAvailable(SurfaceTexture surface, int width, int height) {
                 if (camera != null && session == null) createCaptureSession();
             }
-            @Override public void onSurfaceTextureSizeChanged(SurfaceTexture surface, int width, int height) {
-                configurePreviewTransform(width, height);
-            }
+            @Override public void onSurfaceTextureSizeChanged(SurfaceTexture surface, int width, int height) { }
             @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture surface) {
                 if (previewSurface != null) {
                     previewSurface.release();
@@ -669,6 +656,7 @@ Size[] jpegSizes = map.getOutputSizes(ImageFormat.JPEG);
             Size jpegSize = choosePhotoSize(jpegSizes);
             Size[] previewSizes = map.getOutputSizes(SurfaceTexture.class);
             previewSize = choosePreviewSize(previewSizes, jpegSize);
+            updatePreviewAspect();
 
             if (jpegReader != null) jpegReader.close();
 jpegReader = ImageReader.newInstance(jpegSize.getWidth(), jpegSize.getHeight(),
@@ -763,21 +751,18 @@ lastAutoExposureNs = 0;
         return best;
     }
 
-    private void configurePreviewTransform(int viewWidth, int viewHeight) {
-        if (previewView == null || previewSize == null || viewWidth == 0 || viewHeight == 0) return;
-
-        // The TextureView itself is rotated for physical landscape orientation.
-        // Its measured bounds are swapped by AspectRatioFrameLayout, so this
-        // matrix only center-crops the native camera buffer; it must not rotate it.
-        float centerX = viewWidth / 2f;
-        float centerY = viewHeight / 2f;
-        float scale = Math.max(
-                viewWidth / (float) previewSize.getWidth(),
-                viewHeight / (float) previewSize.getHeight());
-
-        Matrix matrix = new Matrix();
-        matrix.setScale(scale, scale, centerX, centerY);
-        previewView.setTransform(matrix);
+    /**
+     * Shapes the preview frame like the image Camera2 delivers to the
+     * TextureView. For a 90/270 degree sensor, the displayed buffer shape is
+     * height x width (for example 3:4 from a 4:3 stream). The preview is fitted
+     * without an additional rotation or scaling transform.
+     */
+    private void updatePreviewAspect() {
+        if (pictureArea == null || previewSize == null) return;
+        boolean quarterTurn = sensorOrientation % 180 != 0;
+        int shownWidth = quarterTurn ? previewSize.getHeight() : previewSize.getWidth();
+        int shownHeight = quarterTurn ? previewSize.getWidth() : previewSize.getHeight();
+        pictureArea.setAspectRatio(shownWidth, shownHeight);
     }
 
     private String findCameraId(boolean wantFront) throws CameraAccessException {
@@ -798,7 +783,6 @@ lastAutoExposureNs = 0;
             texture.setDefaultBufferSize(previewSize.getWidth(), previewSize.getHeight());
             if (previewSurface != null) previewSurface.release();
             previewSurface = new Surface(texture);
-            configurePreviewTransform(previewView.getWidth(), previewView.getHeight());
             List<Surface> outputs = new ArrayList<>();
             outputs.add(previewSurface);
             outputs.add(jpegReader.getSurface());
@@ -1419,20 +1403,22 @@ if (rawReader != null) {
     }
 
     /**
-     * Keeps the preview viewport at the camera photo's 4:3 aspect ratio.
-     * Any unused space is letterboxed instead of cropping the live image.
+     * Fits the preview at the shape of the camera stream after accounting for
+     * the fixed sensor-to-device quarter-turn. Unused space is letterboxed.
      */
     private static final class AspectRatioFrameLayout extends FrameLayout {
-        private boolean previewLandscape = false;
+        private float aspectRatio = 3f / 4f;
 
         AspectRatioFrameLayout(Activity context) {
             super(context);
             setClipChildren(true);
         }
 
-        void setPreviewLandscape(boolean landscape) {
-            if (previewLandscape == landscape) return;
-            previewLandscape = landscape;
+        void setAspectRatio(int width, int height) {
+            if (width <= 0 || height <= 0) return;
+            float ratio = width / (float) height;
+            if (Math.abs(ratio - aspectRatio) < 0.0005f) return;
+            aspectRatio = ratio;
             requestLayout();
         }
 
@@ -1441,23 +1427,12 @@ if (rawReader != null) {
             int height = MeasureSpec.getSize(heightMeasureSpec);
             setMeasuredDimension(width, height);
 
-            // Rotate the TextureView around its centre in landscape. Its unrotated
-            // measured bounds must be swapped so the rotated visual bounds exactly
-            // match the portrait-locked preview viewport.
-            int childWidth;
-            int childHeight;
-            if (previewLandscape) {
-                childWidth = height;
-                childHeight = width;
-            } else {
-                float targetRatio = 3f / 4f;
-                childWidth = width;
-                childHeight = height;
-                if (height > 0 && width / (float) height > targetRatio) {
-                    childWidth = Math.round(height * targetRatio);
-                } else if (width > 0) {
-                    childHeight = Math.round(width / targetRatio);
-                }
+            int childWidth = width;
+            int childHeight = height;
+            if (height > 0 && width / (float) height > aspectRatio) {
+                childWidth = Math.round(height * aspectRatio);
+            } else if (width > 0) {
+                childHeight = Math.round(width / aspectRatio);
             }
             int childWidthSpec = MeasureSpec.makeMeasureSpec(childWidth, MeasureSpec.EXACTLY);
             int childHeightSpec = MeasureSpec.makeMeasureSpec(childHeight, MeasureSpec.EXACTLY);
