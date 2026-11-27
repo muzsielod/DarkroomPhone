@@ -71,6 +71,7 @@ final class RawDngDecoder {
 
     private static void configureOutput(int bitsPerSample) {
         Libraw.setHalfSize(false);
+        Libraw.setFbddNoiseReduction(1); // Light FBDD sensor-noise reduction before demosaicing.
         Libraw.setOutputBps(bitsPerSample);
         Libraw.setOutputColorSpace(1); // LibRaw COLORSPACE_SRGB
         Libraw.setAutoWhitebalance(true);
