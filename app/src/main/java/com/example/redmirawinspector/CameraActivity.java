@@ -277,10 +277,23 @@ public class CameraActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("Developed output format")
                 .setSingleChoiceItems(labels, selected, (dialog, which) -> {
                     String chosen = values[which];
-                    if (OutputFormat.HEIF_10.equals(chosen) && !Heif10Writer.isEncoderAvailable()) {
-                        showStatus("10-bit HEIF is unavailable: no HEVC Main 10 encoder with P010 input was reported");
+                    if (!OutputFormat.JPEG.equals(chosen) && rawReader == null) {
+                        showStatus("HEIF and Linear DNG require the rear camera's RAW stream");
                         dialog.dismiss();
                         return;
+                    }
+                    if (OutputFormat.HEIF_10.equals(chosen)) {
+                        boolean supported = Heif10Writer.isEncoderAvailable(
+                                rawReader.getWidth(), rawReader.getHeight());
+                        if (!supported) {
+                            showStatus(rawReader == null
+                                    ? "10-bit HEIF needs the rear RAW camera and a matching Main 10 encoder"
+                                    : "No HEVC Main 10/P010 encoder supports RAW size "
+                                            + rawReader.getWidth() + "x" + rawReader.getHeight()
+                                            + ". Choose JPEG or Linear DNG.");
+                            dialog.dismiss();
+                            return;
+                        }
                     }
                     try {
                         Prefs.setOutputFormat(getApplicationContext(), chosen);
@@ -1006,8 +1019,8 @@ lastAutoExposureNs = 0;
 
     private void capturePhoto() {
         String requestedOutput = Prefs.outputFormat(getApplicationContext());
-        if (OutputFormat.HEIF_10.equals(requestedOutput) && !Heif10Writer.isEncoderAvailable()) {
-            showStatus("10-bit HEIF is not available on this device. Choose JPEG or Linear DNG.");
+        if (!OutputFormat.JPEG.equals(requestedOutput) && (frontCamera || rawReader == null)) {
+            showStatus("HEIF and Linear DNG require a successful rear-camera RAW capture");
             return;
         }
         if (captureMode == CAPTURE_MODE_HIGH_RES && !OutputFormat.JPEG.equals(requestedOutput)) {
@@ -1133,11 +1146,9 @@ if (useRaw) {
 
     private void captureJpegFallback(String reason) {
         if (!rawFallbackStarted.compareAndSet(false, true)) return;
-        if (!OutputFormat.JPEG.equals(Prefs.outputFormat(getApplicationContext()))) {
+        if (OutputFormat.LINEAR_DNG.equals(Prefs.outputFormat(getApplicationContext()))) {
             cameraCapturePending = false;
-            finishCapture(reason + " — selected " +
-                    OutputFormat.title(Prefs.outputFormat(getApplicationContext())) +
-                    " output requires a successful RAW capture; no JPEG fallback was saved");
+            finishCapture(reason + " — Linear DNG requires a successful RAW capture; no JPEG fallback was saved");
             return;
         }
         cameraCapturePending = true;
@@ -1213,31 +1224,58 @@ if (useRaw) {
 
                     showStatus("Demosaicing RAW to 16-bit RGB with LibRaw…");
                     RawDngDecoder.DecodedRgb16 decoded = RawDngDecoder.decodeToRgb16(dngTemp);
+                    String savedFormat = outputFormat;
+                    String heifFallbackReason = null;
                     try {
                         developedTemp = File.createTempFile("darkroom-developed-",
                                 "." + OutputFormat.extension(outputFormat), getCacheDir());
                         File scratch = new File(getCacheDir(), "darkroom-work");
-                        Pipeline.processRawRgb16(getApplicationContext(), decoded.pixels,
-                                decoded.width, decoded.height, developedTemp, scratch,
-                                film, settings, new Pipeline.Progress() {
-                            private int lastPercent = -1;
-                            @Override public void onStage(String stage, int percent) {
-                                if (percent == lastPercent) return;
-                                lastPercent = percent;
-                                showStatus(film.name + "  •  " + stage + " " + percent + "%");
-                            }
-                            @Override public boolean isCancelled() { return false; }
-                        }, outputFormat);
+                        try {
+                            Pipeline.processRawRgb16(getApplicationContext(), decoded.pixels,
+                                    decoded.width, decoded.height, developedTemp, scratch,
+                                    film, settings, new Pipeline.Progress() {
+                                private int lastPercent = -1;
+                                @Override public void onStage(String stage, int percent) {
+                                    if (percent == lastPercent) return;
+                                    lastPercent = percent;
+                                    showStatus(film.name + "  •  " + stage + " " + percent + "%");
+                                }
+                                @Override public boolean isCancelled() { return false; }
+                            }, outputFormat);
+                        } catch (IOException heifError) {
+                            if (!OutputFormat.HEIF_10.equals(outputFormat)) throw heifError;
+                            heifFallbackReason = heifError.getMessage();
+                            if (developedTemp.exists()) developedTemp.delete();
+                            developedTemp = File.createTempFile("darkroom-developed-fallback-", ".jpg", getCacheDir());
+                            showStatus("10-bit HEIF could not be encoded; developing JPEG fallback…");
+                            Pipeline.processRawRgb16(getApplicationContext(), decoded.pixels,
+                                    decoded.width, decoded.height, developedTemp, scratch,
+                                    film, settings, new Pipeline.Progress() {
+                                private int lastPercent = -1;
+                                @Override public void onStage(String stage, int percent) {
+                                    if (percent == lastPercent) return;
+                                    lastPercent = percent;
+                                    showStatus("JPEG fallback  •  " + stage + " " + percent + "%");
+                                }
+                                @Override public boolean isCancelled() { return false; }
+                            }, OutputFormat.JPEG);
+                            savedFormat = OutputFormat.JPEG;
+                        }
                     } finally {
                         Arrays.fill(decoded.pixels, (short) 0);
                     }
 
-                    publishDevelopedPhoto(developedTemp, stamp, film, outputFormat);
+                    publishDevelopedPhoto(developedTemp, stamp, film, savedFormat);
                     String captureNote = flashOverrodeMinShutter
                             ? "  •  flash may override min shutter"
                             : manualShutterIsoCapped ? "  •  ISO limit reached" : "";
-                    finishCapture("Saved " + OutputFormat.title(outputFormat) +
-                            " RAW-developed photo  •  " + film.name + captureNote);
+                    if (heifFallbackReason != null) {
+                        finishCapture("HEIF 10-bit unavailable (" + heifFallbackReason
+                                + "). Saved JPEG fallback  •  " + film.name + captureNote);
+                    } else {
+                        finishCapture("Saved " + OutputFormat.title(savedFormat) +
+                                " RAW-developed photo  •  " + film.name + captureNote);
+                    }
                 } catch (Exception | LinkageError | OutOfMemoryError e) {
                     captureJpegFallback("RAW development failed: " + e.getMessage());
                 } finally {
@@ -1295,7 +1333,7 @@ if (useRaw) {
 
     private void enqueueFilmDevelopment(byte[] jpegBytes) {
         final String outputFormat = Prefs.outputFormat(getApplicationContext());
-        if (!OutputFormat.JPEG.equals(outputFormat)) {
+        if (!OutputFormat.JPEG.equals(outputFormat) && captureFallbackNote.isEmpty()) {
             Arrays.fill(jpegBytes, (byte) 0);
             finishCapture("This capture was delivered as JPEG rather than RAW. " +
                     OutputFormat.title(outputFormat) + " output requires a successful RAW capture.");

@@ -24,7 +24,7 @@ For source JPEGs of at least 150 MP, the processing pipeline reduces each dimens
 
 ## Developed output formats
 
-Choose **Output Format** in Settings. JPEG (8-bit) is the default. HEIF is offered only when Android reports an HEVC Main 10 encoder that accepts P010 input; the capture-time encoder check also verifies support for the actual image dimensions. Linear DNG is a developed three-channel `LinearRaw` DNG in linear-light sRGB, not the untouched Bayer sensor capture. Both non-JPEG formats require a successful rear-camera RAW capture. If the camera returns a JPEG fallback, Darkroom Phone reports that the requested high-bit-depth output could not be produced instead of saving a file with a misleading extension. High Res mode uses Xiaomi Camera directly and therefore remains JPEG-only.
+Choose **Output Format** in Settings. JPEG (8-bit) is the default. HEIF is offered only when Android reports an HEVC Main 10 encoder that accepts P010 input; the capture-time encoder check also verifies support for the actual image dimensions. Linear DNG is a developed three-channel `LinearRaw` DNG in linear-light sRGB, not the untouched Bayer sensor capture. Both non-JPEG formats require a successful rear-camera RAW capture. If HEIF encoding is unavailable or fails, Darkroom Phone reuses the already-decoded RAW pixels to save an explicitly reported JPEG fallback; if RAW capture/decoding itself fails, it captures a JPEG fallback. Linear DNG is not silently replaced with JPEG. Files always use the extension and MIME type matching the actual encoded format. High Res mode uses Xiaomi Camera directly and therefore remains JPEG-only.
 
 ## Save behavior
 
