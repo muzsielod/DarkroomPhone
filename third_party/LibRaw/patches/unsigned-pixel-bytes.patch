@@ -1,7 +1,7 @@
 diff --git a/jni/libraw/libraw.c b/jni/libraw/libraw.c
 --- a/jni/libraw/libraw.c
 +++ b/jni/libraw/libraw.c
-@@ -11,3 +11,2 @@
+@@ -10,4 +10,3 @@
  libraw_data_t* librawData=NULL;
  libraw_processed_image_t* image=NULL;
 -char* image16=NULL;
@@ -9,8 +9,8 @@ diff --git a/jni/libraw/libraw.c b/jni/libraw/libraw.c
 @@ -236,4 +235,4 @@
  			for(x=0;x<image->width;x++){
  				int pos=(x+y*image->width)*3;
--image8[x+y*image->width]=	0xff000000 | (image->data[pos]<<16) | (image->data[pos+1]<<8) | (image->data[pos+2]);
-+image8[x+y*image->width]=	0xff000000 | (((unsigned char)image->data[pos])<<16) | (((unsigned char)image->data[pos+1])<<8) | ((unsigned char)image->data[pos+2]);
+-				image8[x+y*image->width]=	0xff000000 | (image->data[pos]<<16) | (image->data[pos+1]<<8) | (image->data[pos+2]);
++				image8[x+y*image->width]=	0xff000000 | (((unsigned char)image->data[pos])<<16) | (((unsigned char)image->data[pos+1])<<8) | ((unsigned char)image->data[pos+2]);
  			}
 @@ -249,20 +248,27 @@
 -JNIEXPORT jlong JNICALL Java_com_tssystems_Libraw_getPixels16(JNIEnv * env, jobject obj){
