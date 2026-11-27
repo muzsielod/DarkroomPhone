@@ -33,6 +33,7 @@ public final class Heif10Writer implements AutoCloseable {
     private static volatile String lastVerification = "No HEIF output verified in this app session";
 
     private long nativeHandle;
+    private String lastStage = "not started";
     private final int width;
     private final int height;
     private int sampledInputMax;
@@ -65,7 +66,8 @@ public final class Heif10Writer implements AutoCloseable {
         sampledInputMax = 0;
         sampledInputSum = 0;
         sampledInputCount = 0;
-        lastVerification = "HEIF encoding in progress (" + width + "x" + height + ")";
+        lastStage = "native encoder initialized";
+        lastVerification = "HEIF encoding in progress (" + width + "x" + height + "): " + lastStage;
         nativeHandle = nativeCreate(output.getAbsolutePath(), width, height);
         if (nativeHandle == 0) throw new IOException("Could not initialize x265 HEIF encoder");
     }
@@ -89,8 +91,21 @@ public final class Heif10Writer implements AutoCloseable {
             sampledInputSum += (long) r + g + b;
             sampledInputCount += 3;
         }
-        String error = nativeWriteRows(nativeHandle, rgb, offset, rows, y0);
-        if (error != null) throw new IOException(error);
+        lastStage = "encoding rows " + y0 + "-" + (y0 + rows);
+        lastVerification = "HEIF encoding in progress (" + width + "x" + height + "): " + lastStage;
+        try {
+            String error = nativeWriteRows(nativeHandle, rgb, offset, rows, y0);
+            if (error != null) {
+                lastVerification = "FAILED during " + lastStage + ": " + error;
+                throw new IOException(error);
+            }
+        } catch (IOException e) {
+            throw e;
+        } catch (RuntimeException | LinkageError e) {
+            lastVerification = "FAILED during " + lastStage + ": "
+                    + e.getClass().getSimpleName() + ": " + e.getMessage();
+            throw new IOException("HEIF native row encoding failed: " + e.getMessage(), e);
+        }
     }
 
     public void finish() throws IOException {
@@ -98,12 +113,23 @@ public final class Heif10Writer implements AutoCloseable {
         long handle = nativeHandle;
         nativeHandle = 0;
         String error;
+        lastStage = "finalizing HEVC bitstream and HEIF container";
+        lastVerification = "HEIF encoding in progress (" + width + "x" + height + "): " + lastStage;
         try {
             error = nativeFinish(handle);
+        } catch (RuntimeException | LinkageError e) {
+            lastVerification = "FAILED during " + lastStage + ": "
+                    + e.getClass().getSimpleName() + ": " + e.getMessage();
+            throw new IOException("HEIF native finalization failed: " + e.getMessage(), e);
         } finally {
             nativeDestroy(handle);
         }
-        if (error != null) throw new IOException(error);
+        if (error != null) {
+            lastVerification = "FAILED during " + lastStage + ": " + error;
+            throw new IOException(error);
+        }
+        lastStage = "container finalized; Android decode verification pending";
+        lastVerification = "HEIF encoded; awaiting Android decode verification (" + width + "x" + height + ")";
     }
 
 
@@ -113,6 +139,8 @@ public final class Heif10Writer implements AutoCloseable {
      * but Android decodes its pixels as black.
      */
     public void verifyOutput(File output) throws IOException {
+        lastStage = "Android ImageDecoder verification";
+        lastVerification = "HEIF verification in progress (" + width + "x" + height + ")";
         if (Build.VERSION.SDK_INT < 28) {
             lastVerification = "SKIPPED: Android ImageDecoder requires API 28+";
             return;
@@ -166,13 +194,14 @@ public final class Heif10Writer implements AutoCloseable {
                         + "/255, decoded mean=" + String.format(java.util.Locale.US, "%.2f", decodedMean)
                         + "/255, decoded max=" + decodedMax + ")");
             }
+            lastStage = "Android ImageDecoder verification passed";
             lastVerification = result;
         } catch (IOException e) {
-            if (lastVerification.startsWith("HEIF encoding in progress")) {
-                lastVerification = "FAILED: Android could not verify HEIF output: " + e.getMessage();
-            }
+            lastStage = "Android ImageDecoder verification failed";
+            lastVerification = "FAILED: Android could not verify HEIF output: " + e.getMessage();
             throw e;
         } catch (RuntimeException e) {
+            lastStage = "Android ImageDecoder verification failed";
             lastVerification = "FAILED: Android HEIF decode error: "
                     + e.getClass().getSimpleName() + ": " + e.getMessage();
             throw new IOException("Android could not decode the generated HEIF: "
@@ -187,7 +216,12 @@ public final class Heif10Writer implements AutoCloseable {
     public void close() {
         long handle = nativeHandle;
         nativeHandle = 0;
-        if (handle != 0) nativeDestroy(handle);
+        if (handle != 0) {
+            if (lastVerification.startsWith("HEIF encoding in progress")) {
+                lastVerification = "FAILED: HEIF writer closed before finish; last stage: " + lastStage;
+            }
+            nativeDestroy(handle);
+        }
     }
 
     private static native boolean nativeIsAvailable();
