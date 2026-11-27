@@ -168,16 +168,14 @@ public class CameraActivity extends Activity {
                 deviceOrientation = rounded;
                 boolean landscape = rounded == 90 || rounded == 270;
                 if (pictureArea != null) pictureArea.setPreviewLandscape(landscape);
-                if (previewView != null) {
-                    // The activity remains portrait-locked so controls stay put.
-                    // Rotate only the preview surface and swap its measured bounds.
-                    // OrientationEventListener reports 90 when the phone's top
-                    // edge points left; the preview must rotate counter-clockwise
-                    // to keep the image aligned with that physical orientation.
-                    previewView.setRotation(!landscape ? 0f : (rounded == 90 ? 270f : 90f));
-                    if (previewView.isAvailable()) {
-                        configurePreviewTransform(previewView.getWidth(), previewView.getHeight());
-                    }
+                if (previewView != null && previewView.isAvailable()) {
+                    // Apply landscape rotation to the camera-buffer transform,
+                    // not to the TextureView itself. Wait until relayout completes.
+                    previewView.post(() -> {
+                        if (previewView != null && previewView.isAvailable()) {
+                            configurePreviewTransform(previewView.getWidth(), previewView.getHeight());
+                        }
+                    });
                 }
             }
         };
@@ -766,20 +764,34 @@ lastAutoExposureNs = 0;
     private void configurePreviewTransform(int viewWidth, int viewHeight) {
         if (previewView == null || previewSize == null || viewWidth == 0 || viewHeight == 0) return;
 
-        // Keep the camera buffer in its native orientation and scale it exactly
-        // once to cover the preview viewport. The previous transform mapped the
-        // view into buffer coordinates and then scaled again, creating a false zoom.
         float centerX = viewWidth / 2f;
         float centerY = viewHeight / 2f;
-        float scale = Math.max(
-                viewWidth / (float) previewSize.getWidth(),
-                viewHeight / (float) previewSize.getHeight());
-
         Matrix matrix = new Matrix();
-        // Scale around the view centre. Using a separate post-translation here
-        // is sensitive to matrix concatenation order and can shift the image,
-        // leaving a large uncovered strip on one side.
-        matrix.setScale(scale, scale, centerX, centerY);
+
+        if (deviceOrientation == 90 || deviceOrientation == 270) {
+            // Landscape: map the portrait viewport to the rotated camera buffer,
+            // then center-crop using the Camera2 TextureView transform sequence.
+            RectF viewRect = new RectF(0f, 0f, viewWidth, viewHeight);
+            RectF bufferRect = new RectF(
+                    0f, 0f, previewSize.getHeight(), previewSize.getWidth());
+            bufferRect.offset(
+                    centerX - bufferRect.centerX(),
+                    centerY - bufferRect.centerY());
+
+            matrix.setRectToRect(viewRect, bufferRect, Matrix.ScaleToFit.FILL);
+            float scale = Math.max(
+                    viewHeight / (float) previewSize.getHeight(),
+                    viewWidth / (float) previewSize.getWidth());
+            matrix.postScale(scale, scale, centerX, centerY);
+            matrix.postRotate(deviceOrientation == 90 ? -90f : 90f, centerX, centerY);
+        } else {
+            // Preserve the existing portrait preview path exactly.
+            float scale = Math.max(
+                    viewWidth / (float) previewSize.getWidth(),
+                    viewHeight / (float) previewSize.getHeight());
+            matrix.setScale(scale, scale, centerX, centerY);
+        }
+
         previewView.setTransform(matrix);
     }
 
@@ -1444,14 +1456,13 @@ if (rawReader != null) {
             int height = MeasureSpec.getSize(heightMeasureSpec);
             setMeasuredDimension(width, height);
 
-            // In landscape, measure the TextureView with swapped dimensions and
-            // rotate it around the centre. Its visual bounds then fill this
-            // portrait-locked container while the controls remain stationary.
+            // Keep the TextureView inside the preview viewport. In landscape,
+            // rotate only the camera-buffer content in configurePreviewTransform().
             int childWidth;
             int childHeight;
             if (previewLandscape) {
-                childWidth = height;
-                childHeight = width;
+                childWidth = width;
+                childHeight = height;
             } else {
                 float targetRatio = 3f / 4f;
                 childWidth = width;
