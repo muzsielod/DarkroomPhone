@@ -50,10 +50,16 @@ jobs:
       - name: Build software HEVC Main 10 and HEIF writer (arm64-v8a)
         shell: bash
         run: |
-          set -euo pipefail
+          set -euxo pipefail
           TOOLCHAIN="$ANDROID_HOME/ndk/29.0.13846066/build/cmake/android.toolchain.cmake"
           PREFIX="$GITHUB_WORKSPACE/native-build/install"
 
+          echo "x265 checkout: $(git -C third_party/x265 rev-parse HEAD)"
+          echo "libheif checkout: $(git -C third_party/libheif rev-parse HEAD)"
+          echo "NDK toolchain: $TOOLCHAIN"
+          test -f "$TOOLCHAIN"
+          command -v cmake
+          cmake --version
           test "$(git -C third_party/x265 rev-parse HEAD)" = "e9b88125dc21393b3fd8d68e98083bdfb89778a"
           test "$(git -C third_party/libheif rev-parse HEAD)" = "12a259a5882dd99d45ec5fc77e296a3b620d1e2e"
 
