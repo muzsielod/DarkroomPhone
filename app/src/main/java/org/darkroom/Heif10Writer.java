@@ -299,9 +299,10 @@ public final class Heif10Writer {
         }
         ByteBuffer source = p010.duplicate().order(ByteOrder.LITTLE_ENDIAN);
         copyLumaPlane(source, planes[0]);
-        // P010 exposes Cb and Cr plane views over one interleaved CbCr buffer.
-        // The Cb view contains both components; the Cr view aliases it at a +2 byte offset.
-        copyChromaPlane(source, planes[1]);
+        // P010 exposes separate Cb and Cr plane views over interleaved storage.
+        // Each view starts at its component offset and uses a 4-byte chroma pixel stride.
+        copyChromaComponent(source, planes[1], 0);
+        copyChromaComponent(source, planes[2], 2);
     }
 
     private void copyLumaPlane(ByteBuffer source, Image.Plane plane) throws IOException {
@@ -320,22 +321,22 @@ public final class Heif10Writer {
         }
     }
 
-    private void copyChromaPlane(ByteBuffer source, Image.Plane plane) throws IOException {
+    private void copyChromaComponent(ByteBuffer source, Image.Plane plane,
+            int sourceComponentOffset) throws IOException {
         ByteBuffer destination = plane.getBuffer().duplicate().order(ByteOrder.LITTLE_ENDIAN);
         int chromaWidth = width / 2, chromaHeight = height / 2;
         int base = destination.position(), rowStride = plane.getRowStride(), pixelStride = plane.getPixelStride();
         if (rowStride < width * 2 || pixelStride < 4
                 || (long) base + (long) (chromaHeight - 1) * rowStride
-                        + (long) (chromaWidth - 1) * pixelStride + 4 > destination.limit()) {
+                        + (long) (chromaWidth - 1) * pixelStride + 2 > destination.limit()) {
             throw new IOException("HEIF encoder returned an invalid P010 chroma plane");
         }
         int sourceBase = width * height * 2;
         for (int y = 0; y < chromaHeight; y++) {
             int srcRow = sourceBase + y * width * 2, dstRow = base + y * rowStride;
             for (int x = 0; x < chromaWidth; x++) {
-                int src = srcRow + x * 4, dst = dstRow + x * pixelStride;
-                destination.putShort(dst, source.getShort(src));
-                destination.putShort(dst + 2, source.getShort(src + 2));
+                int src = srcRow + x * 4 + sourceComponentOffset;
+                destination.putShort(dstRow + x * pixelStride, source.getShort(src));
             }
         }
     }
