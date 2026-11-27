@@ -913,6 +913,8 @@ super.onDestroy();
             }
             return;
         }
+    }
+
     private void capturePhoto() {
         if (camera == null || session == null || rawReader == null || !rawEnabled || frontCamera) {
             showStatus("RAW camera is not ready");
