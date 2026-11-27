@@ -11,6 +11,8 @@ import android.os.Build;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 
 /**
  * Streaming 10-bit HEIC writer. Film-processed 16-bit sRGB rows are converted
@@ -182,15 +184,29 @@ public final class Heif10Writer implements AutoCloseable {
             try {
                 int bitmapWidth = argbBitmap.getWidth();
                 int bitmapHeight = argbBitmap.getHeight();
-                int[] pixels = new int[Math.multiplyExact(bitmapWidth, bitmapHeight)];
-                argbBitmap.getPixels(pixels, 0, bitmapWidth, 0, 0, bitmapWidth, bitmapHeight);
-                for (int color : pixels) {
-                    int r = (color >>> 16) & 0xff;
-                    int g = (color >>> 8) & 0xff;
-                    int b = color & 0xff;
-                    decodedMax = Math.max(decodedMax, Math.max(r, Math.max(g, b)));
-                    decodedLumaSum += (77L * r + 150L * g + 29L * b + 128L) >> 8;
-                    decodedCount++;
+                int rowBytes = argbBitmap.getRowBytes();
+                if (argbBitmap.getConfig() != Bitmap.Config.ARGB_8888 || (rowBytes & 3) != 0
+                        || rowBytes < bitmapWidth * 4) {
+                    throw new IOException("Android returned an unexpected verification bitmap layout");
+                }
+                // Avoid Bitmap.getPixels(): some Xiaomi Android 16 bitmap paths
+                // reject that JNI readback even after an ARGB_8888 copy. Read the
+                // software bitmap's native pixel buffer instead, respecting stride.
+                ByteBuffer pixelBuffer = ByteBuffer.allocate(
+                        Math.multiplyExact(rowBytes, bitmapHeight)).order(ByteOrder.nativeOrder());
+                argbBitmap.copyPixelsToBuffer(pixelBuffer);
+                pixelBuffer.rewind();
+                int rowStrideInts = rowBytes / 4;
+                for (int y = 0; y < bitmapHeight; y++) {
+                    for (int x = 0; x < bitmapWidth; x++) {
+                        int color = pixelBuffer.getInt((y * rowStrideInts + x) * 4);
+                        int r = (color >>> 16) & 0xff;
+                        int g = (color >>> 8) & 0xff;
+                        int b = color & 0xff;
+                        decodedMax = Math.max(decodedMax, Math.max(r, Math.max(g, b)));
+                        decodedLumaSum += (77L * r + 150L * g + 29L * b + 128L) >> 8;
+                        decodedCount++;
+                    }
                 }
             } catch (ArithmeticException e) {
                 throw new IOException("Decoded HEIF bitmap dimensions overflow pixel buffer", e);
