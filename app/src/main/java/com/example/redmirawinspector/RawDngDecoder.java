@@ -1,8 +1,6 @@
 package com.example.redmirawinspector;
 
-import android.graphics.Bitmap;
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.util.Arrays;
 
@@ -12,9 +10,8 @@ import com.tssystems.Libraw;
  * LibRaw DNG decoder.
  *
  * The high-bit-depth API returns interleaved, unsigned 16-bit sRGB samples
- * (R,G,B,R,G,B...). The existing JPEG bridge remains temporarily for the
- * current 8-bit film pipeline; step 2 will connect the 16-bit samples directly
- * to the film processor so they are not quantized through an intermediate JPEG.
+ * (R,G,B,R,G,B...). These samples are passed directly to the existing 16-bit
+ * film processor; no intermediate Bitmap or JPEG is created.
  */
 final class RawDngDecoder {
     static final class DecodedRgb16 {
@@ -68,53 +65,6 @@ final class RawDngDecoder {
             throw new IOException("Not enough memory to decode 16-bit RAW pixels", error);
         } finally {
             if (pixels != null) Arrays.fill(pixels, (short) 0);
-            cleanupLibraw();
-        }
-    }
-
-    /**
-     * Compatibility bridge for the current 8-bit film pipeline.
-     * Step 2 will remove this intermediate JPEG when Pipeline accepts RGB16.
-     */
-    static void decodeToJpeg(File dngFile, File jpegFile) throws IOException {
-        validateInput(dngFile);
-        Bitmap bitmap = null;
-        int[] pixels = null;
-        try {
-            int openResult = Libraw.open(dngFile.getAbsolutePath());
-            if (openResult != 0) {
-                throw new IOException("LibRaw could not open DNG (code " + openResult + ")");
-            }
-
-            configureOutput(8);
-            int[] rgb = Libraw.getPixels8();
-            if (rgb == null) {
-                throw new IOException("LibRaw could not demosaic this DNG");
-            }
-            int width = Libraw.getBitmapWidth();
-            int height = Libraw.getBitmapHeight();
-            if (width <= 0 || height <= 0 || (long) width * height != rgb.length) {
-                throw new IOException("LibRaw returned invalid decoded image dimensions");
-            }
-
-            bitmap = Bitmap.createBitmap(rgb, width, height, Bitmap.Config.ARGB_8888);
-            File parent = jpegFile.getParentFile();
-            if (parent != null && !parent.exists() && !parent.mkdirs()) {
-                throw new IOException("Cannot create RAW decode working directory");
-            }
-            try (FileOutputStream output = new FileOutputStream(jpegFile)) {
-                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 100, output)) {
-                    throw new IOException("Could not encode LibRaw output as JPEG");
-                }
-                output.flush();
-            }
-            if (!jpegFile.isFile() || jpegFile.length() == 0) {
-                throw new IOException("LibRaw JPEG output is empty");
-            }
-        } catch (OutOfMemoryError error) {
-            throw new IOException("Not enough memory to decode full-resolution DNG", error);
-        } finally {
-            if (bitmap != null && !bitmap.isRecycled()) bitmap.recycle();
             cleanupLibraw();
         }
     }
