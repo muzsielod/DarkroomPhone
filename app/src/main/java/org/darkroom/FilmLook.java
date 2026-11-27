@@ -570,10 +570,8 @@ public class FilmLook {
     }
 
     private static int compositeGrainNoise(int fine, int medium) {
-        // Only fine and medium scales are retained. The broad coarse clumps are deliberately
-        // removed; medium grain adds natural local variation without the conspicuous blobs.
-        // Weights sum to 256, keeping the blend's scale predictable.
-        return (fine * 144 + medium * 112) * 300 >> 16;
+        // Fine and medium scales only; keep the grain subtle rather than digitally harsh.
+        return (fine * 144 + medium * 112) * 120 >> 16;
     }
 
     /**
