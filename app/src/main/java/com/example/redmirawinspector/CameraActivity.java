@@ -955,6 +955,7 @@ super.onDestroy();
             session.capture(still.build(), new CameraCaptureSession.CaptureCallback() {
                 @Override public void onCaptureCompleted(CameraCaptureSession s,
                         CaptureRequest request, TotalCaptureResult result) {
+                    if (captureGeneration.get() != captureId || !captureBusy.get()) return;
                     Long exposure = result.get(CaptureResult.SENSOR_EXPOSURE_TIME);
                     Integer sensitivity = result.get(CaptureResult.SENSOR_SENSITIVITY);
                     if (exposure != null && exposure > 0 && sensitivity != null && sensitivity > 0) {
@@ -973,6 +974,7 @@ super.onDestroy();
                 }
                 @Override public void onCaptureFailed(CameraCaptureSession s, CaptureRequest request,
                         android.hardware.camera2.CaptureFailure failure) {
+                    if (captureGeneration.get() != captureId || !captureBusy.get()) return;
                     failRawCapture("RAW capture failed (reason " + failure.getReason() + ")");
                 }
             }, cameraHandler);
@@ -1012,6 +1014,12 @@ super.onDestroy();
         TotalCaptureResult result;
         synchronized (rawCaptureLock) {
             if (rawDevelopmentStarted || pendingRawImage == null || pendingRawResult == null) return;
+            Long resultTimestamp = pendingRawResult.get(CaptureResult.SENSOR_TIMESTAMP);
+            if (resultTimestamp == null || pendingRawImage.getTimestamp() != resultTimestamp) {
+                pendingRawImage.close();
+                pendingRawImage = null;
+                return;
+            }
             rawDevelopmentStarted = true;
             image = pendingRawImage;
             result = pendingRawResult;
