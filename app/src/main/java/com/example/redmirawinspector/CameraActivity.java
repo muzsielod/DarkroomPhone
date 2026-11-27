@@ -318,7 +318,14 @@ public class CameraActivity extends Activity {
         out.append("Android: ").append(Build.VERSION.RELEASE).append('\n');
         out.append("SDK: ").append(Build.VERSION.SDK_INT).append('\n');
         out.append("Build ID: ").append(Build.DISPLAY).append('\n');
-        out.append("App version: 1.4 (5)\n");
+        try {
+            android.content.pm.PackageInfo packageInfo =
+                    getPackageManager().getPackageInfo(getPackageName(), 0);
+            out.append("App version: ").append(packageInfo.versionName)
+                    .append(" (").append(packageInfo.versionCode).append(")\\n");
+        } catch (PackageManager.NameNotFoundException e) {
+            out.append("App version: unavailable (").append(e.getMessage()).append(")\\n");
+        }
         out.append("Selected output: ").append(Prefs.outputFormat(getApplicationContext())).append("\n\n");
 
         out.append("[CAMERA / RAW STREAMS]\n");
