@@ -50,6 +50,7 @@ import android.widget.SeekBar;
 import android.widget.TextView;
 
 import org.darkroom.DevelopSettings;
+import org.darkroom.Heif10Writer;
 import org.darkroom.FilmCatalog;
 import org.darkroom.FilmStock;
 import org.darkroom.Pipeline;
@@ -366,6 +367,8 @@ public class CameraActivity extends Activity {
             out.append("Camera characteristics: unavailable (camera not initialized)\n");
         }
         out.append("\n[HEVC ENCODERS]\n");
+        out.append("Bundled software HEVC Main 10 encoder (x265): ")
+                .append(Heif10Writer.isEncoderAvailable() ? "available" : "unavailable").append('\n');
         out.append("Required HEVC Main 10 profile ID: ")
                 .append(MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10).append('\n');
         out.append("P010 color format ID: 54 (0x36)\n");
