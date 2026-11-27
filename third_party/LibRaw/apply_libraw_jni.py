@@ -102,6 +102,23 @@ def main() -> None:
     elif new_function not in source:
         raise SystemExit("16-bit JNI decoder function not found.")
 
+    old_fbdd = """JNIEXPORT void JNICALL Java_com_tssystems_Libraw_setHalfSize(JNIEnv * env, jobject obj,jboolean half_size){
+	librawData->params.half_size=half_size;
+}"""
+    new_fbdd = old_fbdd + """
+
+JNIEXPORT void JNICALL Java_com_tssystems_Libraw_setFbddNoiseReduction(JNIEnv * env, jobject obj,jint level){
+	if(librawData!=NULL){
+		if(level<0) level=0;
+		if(level>2) level=2;
+		libraw_set_fbdd_noiserd(librawData,level);
+	}
+}"""
+    if old_fbdd in source:
+        source = replace_once(source, old_fbdd, new_fbdd, "LibRaw FBDD denoising JNI bridge")
+    elif new_fbdd not in source:
+        raise SystemExit("LibRaw setHalfSize JNI insertion point not found.")
+
     TARGET.write_text(source, encoding="utf-8", newline="\n")
     print("Applied LibRaw JNI adaptations to", TARGET)
 
