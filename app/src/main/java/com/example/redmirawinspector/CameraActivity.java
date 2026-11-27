@@ -1251,8 +1251,8 @@ if (useRaw) {
     }
 
     private int jpegOrientation() {
-        if (frontCamera) return (sensorOrientation + deviceOrientation) % 360;
-        return (sensorOrientation - deviceOrientation + 360) % 360;
+        if (frontCamera) return (sensorOrientation - deviceOrientation + 360) % 360;
+        return (sensorOrientation + deviceOrientation) % 360;
     }
 
     private void enqueueFilmDevelopment(byte[] jpegBytes) {
