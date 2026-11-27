@@ -6,7 +6,7 @@ diff --git a/jni/libraw/libraw.c b/jni/libraw/libraw.c
  libraw_processed_image_t* image=NULL;
 -char* image16=NULL;
  void segfault_sigaction(int signal, siginfo_t *si, void *arg)
-@@ --2,4 +-3,4 @@
+@@ -236,4 +235,4 @@
  			for(x=0;x<image->width;x++){
  				int pos=(x+y*image->width)*3;
 -image8[x+y*image->width]=	0xff000000 | (image->data[pos]<<16) | (image->data[pos+1]<<8) | (image->data[pos+2]);
