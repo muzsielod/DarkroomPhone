@@ -16,14 +16,14 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: Multicorewareinc/x265
-          ref: e9b88125dc21393b3fd8d68e98083bdfb89778a
+          ref: 4.3
           path: third_party/x265
 
       - name: Checkout pinned libheif container writer
         uses: actions/checkout@v4
         with:
           repository: strukturag/libheif
-          ref: 12a259a5882dd99d45ec5fc77e296a3b620d1e2e
+          ref: v1.23.7
           path: third_party/libheif
 
       - name: Checkout pinned LibRaw Android port
@@ -53,6 +53,9 @@ jobs:
           set -euo pipefail
           TOOLCHAIN="$ANDROID_HOME/ndk/29.0.13846066/build/cmake/android.toolchain.cmake"
           PREFIX="$GITHUB_WORKSPACE/native-build/install"
+
+          test "$(git -C third_party/x265 rev-parse HEAD)" = "e9b88125dc21393b3fd8d68e98083bdfb89778a"
+          test "$(git -C third_party/libheif rev-parse HEAD)" = "12a259a5882dd99d45ec5fc77e296a3b620d1e2e"
 
           cmake -S third_party/x265/source -B native-build/x265 \
             -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" \
