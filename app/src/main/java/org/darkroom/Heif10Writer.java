@@ -33,7 +33,7 @@ public final class Heif10Writer implements AutoCloseable {
     private static volatile String lastVerification = "No HEIF output verified in this app session";
 
     private long nativeHandle;
-    private String lastStage = "not started";
+    private static volatile String lastStage = "not started";
     private final int width;
     private final int height;
     private int sampledInputMax;
