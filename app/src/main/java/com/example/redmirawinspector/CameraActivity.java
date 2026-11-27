@@ -322,9 +322,9 @@ public class CameraActivity extends Activity {
             android.content.pm.PackageInfo packageInfo =
                     getPackageManager().getPackageInfo(getPackageName(), 0);
             out.append("App version: ").append(packageInfo.versionName)
-                    .append(" (").append(packageInfo.versionCode).append(")\\n");
+                    .append(" (").append(packageInfo.versionCode).append('\n');
         } catch (PackageManager.NameNotFoundException e) {
-            out.append("App version: unavailable (").append(e.getMessage()).append(")\\n");
+            out.append("App version: unavailable (").append(e.getMessage()).append(')').append('\n');
         }
         out.append("Selected output: ").append(Prefs.outputFormat(getApplicationContext())).append("\n\n");
 
