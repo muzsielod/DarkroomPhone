@@ -1,5 +1,8 @@
 name: Build Android APK
 
+permissions:
+  contents: read
+
 on:
   workflow_dispatch:
   push:
