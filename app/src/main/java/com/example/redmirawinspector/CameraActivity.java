@@ -333,20 +333,20 @@ public class CameraActivity extends Activity {
                 Size[] rawSizes = map == null ? null : map.getOutputSizes(ImageFormat.RAW_SENSOR);
                 out.append("Advertised RAW_SENSOR sizes: ");
                 appendDiagnosticSizes(out, rawSizes);
-                out.append('\\n');
+                out.append('\n');
                 if (Build.VERSION.SDK_INT >= 29) {
-                    out.append("HEIC format constant: ").append(ImageFormat.HEIC).append('\\n');
+                    out.append("HEIC format constant: ").append(ImageFormat.HEIC).append('\n');
                     Size[] heicSizes = map == null ? null : map.getOutputSizes(ImageFormat.HEIC);
                     out.append("Advertised HEIC output sizes: ");
                     appendDiagnosticSizes(out, heicSizes);
-                    out.append('\\n');
+                    out.append('\n');
                     Size[] highResHeic = map == null ? null : map.getHighResolutionOutputSizes(ImageFormat.HEIC);
                     out.append("High-resolution HEIC output sizes: ");
                     appendDiagnosticSizes(out, highResHeic);
-                    out.append('\\n');
+                    out.append('\n');
                     appendHeicStreamDurations(out, map, heicSizes, "HEIC");
                 } else {
-                    out.append("HEIC camera output query requires Android 10/API 29 or newer.\\n");
+                    out.append("HEIC camera output query requires Android 10/API 29 or newer.\n");
                 }
                 int[] capabilities = characteristics.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES);
                 boolean rawCapability = false;
@@ -358,7 +358,7 @@ public class CameraActivity extends Activity {
                         }
                     }
                 }
-                out.append("Camera advertises RAW capability: ").append(rawCapability).append('\\n');
+                out.append("Camera advertises RAW capability: ").append(rawCapability).append('\n');
             } catch (Exception e) {
                 out.append("Camera metadata error: ").append(e).append('\n');
             }
@@ -455,17 +455,17 @@ public class CameraActivity extends Activity {
     private static void appendHeicStreamDurations(StringBuilder out,
             StreamConfigurationMap map, Size[] sizes, String label) {
         if (map == null || sizes == null || sizes.length == 0) return;
-        out.append(label).append(" stream durations (ns):\\n");
+        out.append(label).append(" stream durations (ns):\n");
         for (Size size : sizes) {
             try {
                 long min = map.getOutputMinFrameDuration(ImageFormat.HEIC, size);
                 long stall = map.getOutputStallDuration(ImageFormat.HEIC, size);
                 out.append("  ").append(size.getWidth()).append('x')
                         .append(size.getHeight()).append(": minFrame=")
-                        .append(min).append(", stall=").append(stall).append('\\n');
+                        .append(min).append(", stall=").append(stall).append('\n');
             } catch (IllegalArgumentException e) {
                 out.append("  ").append(size).append(": duration unavailable (")
-                        .append(e.getMessage()).append(")\\n");
+                        .append(e.getMessage()).append(")\n");
             }
         }
     }
