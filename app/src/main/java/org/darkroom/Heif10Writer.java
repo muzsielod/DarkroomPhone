@@ -49,6 +49,13 @@ public final class Heif10Writer implements AutoCloseable {
         return lastVerification;
     }
 
+    /** Preserve failures from film processing that occur between HEIF row writes. */
+    public static void recordPipelineFailure(Throwable error) {
+        if (error == null || !lastVerification.startsWith("HEIF encoding in progress")) return;
+        lastVerification = "FAILED outside HEIF encoder after " + lastStage + ": "
+                + error.getClass().getSimpleName() + ": " + error.getMessage();
+    }
+
     /** x265 has no device-codec size restriction; HEVC dimensions must be even. */
     public static boolean isEncoderAvailable(int width, int height) {
         return NATIVE_AVAILABLE && width >= 16 && height >= 16
