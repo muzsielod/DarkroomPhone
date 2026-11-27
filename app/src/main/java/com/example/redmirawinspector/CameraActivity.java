@@ -332,12 +332,33 @@ public class CameraActivity extends Activity {
                         CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
                 Size[] rawSizes = map == null ? null : map.getOutputSizes(ImageFormat.RAW_SENSOR);
                 out.append("Advertised RAW_SENSOR sizes: ");
-                if (rawSizes == null || rawSizes.length == 0) out.append("(none)");
-                else for (int i = 0; i < rawSizes.length; i++) {
-                    if (i > 0) out.append(", ");
-                    out.append(rawSizes[i].getWidth()).append('x').append(rawSizes[i].getHeight());
+                appendDiagnosticSizes(out, rawSizes);
+                out.append('\\n');
+                if (Build.VERSION.SDK_INT >= 29) {
+                    out.append("HEIC format constant: ").append(ImageFormat.HEIC).append('\\n');
+                    Size[] heicSizes = map == null ? null : map.getOutputSizes(ImageFormat.HEIC);
+                    out.append("Advertised HEIC output sizes: ");
+                    appendDiagnosticSizes(out, heicSizes);
+                    out.append('\\n');
+                    Size[] highResHeic = map == null ? null : map.getHighResolutionOutputSizes(ImageFormat.HEIC);
+                    out.append("High-resolution HEIC output sizes: ");
+                    appendDiagnosticSizes(out, highResHeic);
+                    out.append('\\n');
+                    appendHeicStreamDurations(out, map, heicSizes, "HEIC");
+                } else {
+                    out.append("HEIC camera output query requires Android 10/API 29 or newer.\\n");
                 }
-                out.append('\n');
+                int[] capabilities = characteristics.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES);
+                boolean rawCapability = false;
+                if (capabilities != null) {
+                    for (int capability : capabilities) {
+                        if (capability == CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW) {
+                            rawCapability = true;
+                            break;
+                        }
+                    }
+                }
+                out.append("Camera advertises RAW capability: ").append(rawCapability).append('\\n');
             } catch (Exception e) {
                 out.append("Camera metadata error: ").append(e).append('\n');
             }
@@ -418,6 +439,35 @@ public class CameraActivity extends Activity {
         out.append("The capability listing is descriptive. Actual configure/input/muxer acceptance can still fail at capture time.\n");
         out.append("P010 is reported as color format integer 54 (0x36).\n");
         return out.toString();
+    }
+
+    private static void appendDiagnosticSizes(StringBuilder out, Size[] sizes) {
+        if (sizes == null || sizes.length == 0) {
+            out.append("(none)");
+            return;
+        }
+        for (int i = 0; i < sizes.length; i++) {
+            if (i > 0) out.append(", ");
+            out.append(sizes[i].getWidth()).append('x').append(sizes[i].getHeight());
+        }
+    }
+
+    private static void appendHeicStreamDurations(StringBuilder out,
+            StreamConfigurationMap map, Size[] sizes, String label) {
+        if (map == null || sizes == null || sizes.length == 0) return;
+        out.append(label).append(" stream durations (ns):\\n");
+        for (Size size : sizes) {
+            try {
+                long min = map.getOutputMinFrameDuration(ImageFormat.HEIC, size);
+                long stall = map.getOutputStallDuration(ImageFormat.HEIC, size);
+                out.append("  ").append(size.getWidth()).append('x')
+                        .append(size.getHeight()).append(": minFrame=")
+                        .append(min).append(", stall=").append(stall).append('\\n');
+            } catch (IllegalArgumentException e) {
+                out.append("  ").append(size).append(": duration unavailable (")
+                        .append(e.getMessage()).append(")\\n");
+            }
+        }
     }
 
     private void chooseOutputFormat() {
