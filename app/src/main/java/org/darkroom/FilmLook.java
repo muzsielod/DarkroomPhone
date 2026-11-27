@@ -54,9 +54,13 @@ public class FilmLook {
         this.bwWeightR = bwWeights[0]; this.bwWeightG = bwWeights[1]; this.bwWeightB = bwWeights[2];
         this.imgW = imgW; this.imgH = imgH; this.seed = seed;
         this.sat = s.saturation * 256 / 50;
-        int denoise = Math.max(0, 50 - s.detail) * 2;
+        // Apply restrained chroma-noise reduction to every developed image.
+        // Keep it independent of the Detail slider: Detail controls sharpening only.
+        // A fixed strength of 24 gives a small half-resolution bilateral radius (1),
+        // suppressing coloured speckles while preserving luminance texture and edges.
+        int denoise = 24;
         this.sharpAmt = Math.max(0, s.detail - 50) * 2;
-        this.rh = denoise > 0 ? 1 + denoise * 3 / 100 : 0; // half-resolution radius (1..4)
+        this.rh = 1 + denoise * 3 / 100; // half-resolution radius; automatic chroma cleanup
         this.spat = new int[5]; this.wl = new int[256]; this.wc = new int[511];
         double sigS = 0.5 + 0.6 * rh, sigL = 14 + denoise * 0.2, sigC = 8 + denoise * 0.3;
         for (int k = 0; k < 5; k++) spat[k] = (int) (256 * Math.exp(-k * k / (2 * sigS * sigS)));
