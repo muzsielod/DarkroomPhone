@@ -579,7 +579,8 @@ public final class FilmLook16 {
         return table;
     }
     private static int compositeGrainNoise(int fine, int medium) {
-        return (fine * 144 + medium * 112) * 300 >> 16;
+        // Retain fine film texture while avoiding harsh, high-amplitude digital grain.
+        return (fine * 144 + medium * 112) * 120 >> 16;
     }
     private static int noise(int x, int y, int seed) {
         return (hash(x, y, seed) & 255) + (hash(x + 977, y + 313, seed) & 255) - 255;
