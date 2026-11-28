@@ -871,7 +871,7 @@ super.onDestroy();
                                 }
                             }
                         }, cameraHandler);
-                        showStatus("Ready • DNG capture");
+                        showSelectedFilmStatus();
                     } catch (Exception e) {
                         showStatus("Preview could not start: " + e.getMessage());
                     }
