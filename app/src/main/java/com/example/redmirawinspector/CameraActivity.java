@@ -699,6 +699,12 @@ super.onDestroy();
                 return;
             }
             Size rawSize = choosePhotoSize(rawSizes);
+            Size sensorArray = characteristics.get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE);
+            Diagnostics.log(this, "CAMERA CONFIGURED | id=" + cameraId
+                    + " facing=" + (frontCamera ? "front" : "rear")
+                    + " rawStream=" + rawSize.getWidth() + "x" + rawSize.getHeight()
+                    + " sensorPixelArray=" + (sensorArray == null ? "unknown" : sensorArray.getWidth() + "x" + sensorArray.getHeight())
+                    + " manualSensor=" + manualSensorSupported);
             Size[] previewSizes = map.getOutputSizes(SurfaceTexture.class);
             previewSize = choosePreviewSize(previewSizes, rawSize);
             updatePreviewAspect();
@@ -732,6 +738,7 @@ super.onDestroy();
             }, cameraHandler);
         } catch (Exception e) {
             opening = false;
+            Diagnostics.log(this, "CAMERA OPEN FAILED", e);
             showStatus("Cannot open camera: " + e.getMessage());
         }
     }
