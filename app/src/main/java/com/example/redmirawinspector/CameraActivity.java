@@ -337,7 +337,7 @@ public class CameraActivity extends Activity {
         intent.setDataAndType(latestPhoto, "image/*");
         intent.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
         try {
-            startActivity(android.content.Intent.createChooser(intent, "Open photo with"));
+            startActivity(intent);
         } catch (Exception e) {
             showStatus("No gallery app is available: " + e.getMessage());
         }
