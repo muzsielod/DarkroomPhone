@@ -211,7 +211,7 @@ public class CameraActivity extends Activity {
         controls.setPadding(16 * density, 12 * density, 16 * density, 16 * density);
         controls.setBackgroundColor(0xffd9cdb5);
         status = new TextView(this);
-        status.setText("DARKROOM PHONE");
+        status.setText("FILM  /  " + (selectedFilm == null ? "Neutral" : selectedFilm.name));
         status.setTextColor(0xff514638);
         status.setTextSize(10);
         status.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
@@ -456,7 +456,7 @@ public class CameraActivity extends Activity {
                         Prefs.setStock(getApplicationContext(), film.id);
                         selectedFilm = film;
                         filmButton.setText("FILM  /  " + film.name);
-                                        showStatus("Film selected: " + film.name);
+                        showSelectedFilmStatus();
                     } catch (RuntimeException e) {
                         showStatus("Could not save film choice: " + e.getMessage());
                     }
@@ -957,7 +957,7 @@ super.onDestroy();
                     failRawCapture("RAW capture failed (reason " + failure.getReason() + ")");
                 }
             }, cameraHandler);
-            showStatus("Capturing DNG…");
+            // Keep the selected film label visible while the camera captures RAW.
         } catch (CameraAccessException | IllegalArgumentException e) {
             failRawCapture("RAW capture request failed: " + e.getMessage());
         }
@@ -1041,7 +1041,7 @@ super.onDestroy();
                 ? new FilmStock("neutral", "Neutral", "No film look") : selectedFilm;
         final DevelopSettings settings = Prefs.settings(getApplicationContext(), film);
         final String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
-        showStatus("Writing DNG, denoising and applying " + film.name + "…");
+        showDevelopingProgress(0);
         Diagnostics.log(this, "RAW DEVELOPMENT QUEUED | image=" + rawImage.getWidth() + "x" + rawImage.getHeight()
                 + " timestamp=" + rawImage.getTimestamp() + " resultTimestamp=" + result.get(CaptureResult.SENSOR_TIMESTAMP)
                 + " exposureNs=" + result.get(CaptureResult.SENSOR_EXPOSURE_TIME)
@@ -1073,7 +1073,7 @@ super.onDestroy();
                             + " sensorPixelArray=" + (sensorArray == null ? "unknown" : sensorArray.getWidth() + "x" + sensorArray.getHeight())
                             + " resultTimestamp=" + result.get(CaptureResult.SENSOR_TIMESTAMP));
 
-                    showStatus("Demosaicing RAW to 16-bit RGB with LibRaw…");
+                    showDevelopingProgress(0);
                     Diagnostics.log(CameraActivity.this, "LIBRAW DECODE START | dngBytes=" + dngTemp.length());
                     RawDngDecoder.DecodedRgb16 decoded = RawDngDecoder.decodeToRgb16(dngTemp);
                     Diagnostics.log(CameraActivity.this, "LIBRAW DECODE SUCCESS | rgb=" + decoded.width + "x" + decoded.height
@@ -1091,7 +1091,7 @@ super.onDestroy();
                                 if (percent == 100 || percent % 10 == 0) {
                                     Diagnostics.log(CameraActivity.this, "FILM PIPELINE | " + stage + " " + percent + "%");
                                 }
-                                showStatus(film.name + "  •  " + stage + " " + percent + "%");
+                                showDevelopingProgress(percent);
                             }
                             @Override public boolean isCancelled() { return false; }
                         });
@@ -1223,7 +1223,11 @@ super.onDestroy();
         captureBusy.set(false);
         runOnUiThread(() -> {
             refreshShutterState();
-            showStatus(message);
+            if (message.startsWith("Saved RAW-developed JPEG")) {
+                showSelectedFilmStatus();
+            } else {
+                showStatus(message);
+            }
         });
     }
 
@@ -1255,6 +1259,16 @@ if (rawReader != null) {
                 finishCapture("Capture interrupted before RAW data was received");
             }
         }
+    }
+
+    private void showSelectedFilmStatus() {
+        String filmName = selectedFilm == null ? "Neutral" : selectedFilm.name;
+        showStatus("FILM  /  " + filmName);
+    }
+
+    private void showDevelopingProgress(int percent) {
+        int safePercent = Math.max(0, Math.min(100, percent));
+        showStatus("DEVELOPING  ·  " + safePercent + "%");
     }
 
     private void showStatus(String message) {
