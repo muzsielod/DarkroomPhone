@@ -75,7 +75,8 @@ final class RawDngDecoder {
         Libraw.setOutputBps(bitsPerSample);
         Libraw.setOutputColorSpace(1); // LibRaw COLORSPACE_SRGB
         Libraw.setAutoWhitebalance(true);
-        Libraw.setAutoBrightness(false);
+        // Match Darkroom-Windows' dcraw default: keep histogram auto-brightening enabled.
+        Libraw.setAutoBrightness(true);
         Libraw.setUseCameraMatrix(1);
     }
 
