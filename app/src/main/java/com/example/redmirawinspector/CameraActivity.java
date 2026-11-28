@@ -900,11 +900,10 @@ super.onDestroy();
                     Diagnostics.log(CameraActivity.this, "CAPTURE RESULT | id=" + captureId
                             + " sensorTimestamp=" + result.get(CaptureResult.SENSOR_TIMESTAMP)
                             + " exposureNs=" + exposure + " iso=" + result.get(CaptureResult.SENSOR_SENSITIVITY));
-                    Integer sensitivity = result.get(CaptureResult.SENSOR_SENSITIVITY);
-                    if (exposure != null && exposure > 0 && sensitivity != null && sensitivity > 0) {
-                        lastAutoExposureNs = exposure;
-                        lastAutoSensitivity = sensitivity;
-                    }
+                    // Keep the auto-metered preview values as the baseline for the next
+                    // shot. A still result may contain a manually capped exposure (minimum
+                    // shutter mode); feeding that back into the auto baseline would make
+                    // subsequent shots inherit the previous shot's exposure.
                     synchronized (rawCaptureLock) { pendingRawResult = result; }
                     tryStartRawDevelopment();
                     cameraHandler.postDelayed(() -> {
