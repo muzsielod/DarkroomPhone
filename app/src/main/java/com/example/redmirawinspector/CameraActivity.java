@@ -138,8 +138,8 @@ public class CameraActivity extends Activity {
     private volatile FilmStock selectedFilm;
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        Diagnostics.log(this, "APP START | version=" + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE
-                + ") | device=" + Build.MANUFACTURER + " " + Build.MODEL + " | Android="
+        Diagnostics.log(this, "APP START | package=" + getPackageName()
+                + " | device=" + Build.MANUFACTURER + " " + Build.MODEL + " | Android="
                 + Build.VERSION.RELEASE + " SDK=" + Build.VERSION.SDK_INT);
         cameraManager = (CameraManager) getSystemService(CAMERA_SERVICE);
         try {
