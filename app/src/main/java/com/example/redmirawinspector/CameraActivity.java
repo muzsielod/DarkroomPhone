@@ -11,6 +11,7 @@ import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.GradientDrawable;
 import android.graphics.RectF;
 import android.graphics.ImageFormat;
 import android.hardware.camera2.CameraAccessException;
@@ -184,7 +185,7 @@ public class CameraActivity extends Activity {
     private void buildInterface() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(0xff080808);
+        root.setBackgroundColor(0xff171713);
         pictureArea = new AspectRatioFrameLayout(this);
         pictureArea.setBackgroundColor(0xff101010);
         previewView = new TextureView(this);
@@ -206,22 +207,31 @@ public class CameraActivity extends Activity {
         root.addView(pictureArea, new LinearLayout.LayoutParams(-1, 0, 1f));
         LinearLayout controls = new LinearLayout(this);
         controls.setOrientation(LinearLayout.VERTICAL);
-        controls.setPadding(10, 8, 10, 14);
-        controls.setBackgroundColor(0xff080808);
+        int density = (int) getResources().getDisplayMetrics().density;
+        controls.setPadding(16 * density, 12 * density, 16 * density, 16 * density);
+        controls.setBackgroundColor(0xffd9cdb5);
         status = new TextView(this);
         status.setText("DARKROOM PHONE");
-        status.setTextColor(0xffeeeeee);
-        status.setTextSize(11);
+        status.setTextColor(0xff514638);
+        status.setTextSize(10);
+        status.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        status.setLetterSpacing(0.16f);
         status.setGravity(Gravity.CENTER);
-        status.setPadding(4, 4, 4, 10);
+        status.setPadding(4 * density, 2 * density, 4 * density, 12 * density);
         controls.addView(status, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER);
         LinearLayout leftControls = new LinearLayout(this);
         leftControls.setOrientation(LinearLayout.VERTICAL);
         leftControls.setGravity(Gravity.CENTER);
-        int galleryHeight = (int) (68 * getResources().getDisplayMetrics().density);
-        filmButton = makeButton("Film: " + (selectedFilm == null ? "Neutral" : selectedFilm.name));
+        int galleryHeight = 68 * density;
+        filmButton = makeButton("FILM  /  " + (selectedFilm == null ? "Neutral" : selectedFilm.name));
+        filmButton.setTextColor(0xfff1e7d2);
+        filmButton.setTextSize(11);
+        filmButton.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        filmButton.setLetterSpacing(0.04f);
+        filmButton.setBackground(retroPanel(0xff405044, 0xff29372f, 9, 1));
+        filmButton.setElevation(0);
         filmButton.setOnClickListener(v -> chooseFilm());
         filmButton.setOnLongClickListener(v -> {
             showSettingsMenu();
@@ -231,14 +241,19 @@ public class CameraActivity extends Activity {
         leftControls.addView(filmButton, new LinearLayout.LayoutParams(-1, galleryHeight));
         row.addView(leftControls, new LinearLayout.LayoutParams(0, galleryHeight, 1.15f));
         shutterButton = makeButton("●");
-        shutterButton.setTextSize(30);
-        shutterButton.setMinHeight((int) (68 * getResources().getDisplayMetrics().density));
+        shutterButton.setTextSize(27);
+        shutterButton.setTextColor(0xfffff1dc);
+        shutterButton.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL));
+        shutterButton.setBackground(retroShutter());
+        shutterButton.setElevation(0);
+        shutterButton.setMinHeight(galleryHeight);
         shutterButton.setOnClickListener(v -> capturePhoto());
-        LinearLayout.LayoutParams shutterParams = new LinearLayout.LayoutParams(0, -2, 1f);
-        shutterParams.setMargins(8, 0, 8, 0);
+        LinearLayout.LayoutParams shutterParams = new LinearLayout.LayoutParams(galleryHeight, galleryHeight);
+        shutterParams.setMargins(12 * density, 0, 12 * density, 0);
         row.addView(shutterButton, shutterParams);
         galleryButton = new ImageView(this);
-        galleryButton.setBackgroundColor(0xff000000);
+        galleryButton.setBackground(retroPanel(0xff76634d, 0xff514638, 9, 2));
+        galleryButton.setPadding(2 * density, 2 * density, 2 * density, 2 * density);
         galleryButton.setScaleType(ImageView.ScaleType.CENTER_CROP);
         galleryButton.setContentDescription("Open latest photo in gallery");
         galleryButton.setOnClickListener(v -> openGalleryChooser());
@@ -390,6 +405,25 @@ public class CameraActivity extends Activity {
         return null;
     }
 
+
+    private GradientDrawable retroPanel(int fill, int stroke, int radiusDp, int strokeDp) {
+        float density = getResources().getDisplayMetrics().density;
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setColor(fill);
+        drawable.setCornerRadius(radiusDp * density);
+        drawable.setStroke(Math.max(1, (int) (strokeDp * density)), stroke);
+        return drawable;
+    }
+
+    private GradientDrawable retroShutter() {
+        float density = getResources().getDisplayMetrics().density;
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setShape(GradientDrawable.OVAL);
+        drawable.setColor(0xffb45f45);
+        drawable.setStroke(Math.max(2, (int) (3 * density)), 0xfff1e5ce);
+        return drawable;
+    }
+
     private Button makeButton(String label) {
         Button b = new Button(this);
         b.setText(label);
@@ -419,7 +453,7 @@ public class CameraActivity extends Activity {
                     try {
                         Prefs.setStock(getApplicationContext(), film.id);
                         selectedFilm = film;
-                        filmButton.setText("Film: " + film.name);
+                        filmButton.setText("FILM  /  " + film.name);
                                         showStatus("Film selected: " + film.name);
                     } catch (RuntimeException e) {
                         showStatus("Could not save film choice: " + e.getMessage());
