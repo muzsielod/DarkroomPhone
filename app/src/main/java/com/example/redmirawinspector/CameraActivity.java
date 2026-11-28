@@ -225,7 +225,7 @@ public class CameraActivity extends Activity {
         leftControls.setOrientation(LinearLayout.VERTICAL);
         leftControls.setGravity(Gravity.CENTER);
         int galleryHeight = 68 * density;
-        filmButton = makeButton("FILM  /  " + (selectedFilm == null ? "Neutral" : selectedFilm.name));
+        filmButton = makeButton(selectedFilm == null ? "Neutral" : selectedFilm.name);
         filmButton.setTextColor(0xfff1e7d2);
         filmButton.setTextSize(11);
         filmButton.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
@@ -239,7 +239,7 @@ public class CameraActivity extends Activity {
             showSettingsMenu();
             return true;
         });
-        filmButton.setContentDescription("Select film. Long-press for settings.");
+        filmButton.setContentDescription("Selected film. Tap to change film; long-press for settings.");
         leftControls.addView(filmButton, new LinearLayout.LayoutParams(-1, galleryHeight));
         row.addView(leftControls, new LinearLayout.LayoutParams(0, galleryHeight, 1.15f));
         shutterButton = makeButton("●");
@@ -455,7 +455,7 @@ public class CameraActivity extends Activity {
                     try {
                         Prefs.setStock(getApplicationContext(), film.id);
                         selectedFilm = film;
-                        filmButton.setText("FILM  /  " + film.name);
+                        filmButton.setText(film.name);
                         showSelectedFilmStatus();
                     } catch (RuntimeException e) {
                         showStatus("Could not save film choice: " + e.getMessage());
