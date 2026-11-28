@@ -256,7 +256,7 @@ public class CameraActivity extends Activity {
         galleryButton = new ImageView(this);
         galleryButton.setBackground(retroPanel(0xff76634d, 0xff514638, 9, 2));
         galleryButton.setPadding(2 * density, 2 * density, 2 * density, 2 * density);
-        galleryButton.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        galleryButton.setScaleType(ImageView.ScaleType.FIT_CENTER);
         galleryButton.setContentDescription("Open latest photo in gallery");
         galleryButton.setOnClickListener(v -> openGalleryChooser());
         row.addView(galleryButton, new LinearLayout.LayoutParams(0, galleryHeight, 1.15f));
