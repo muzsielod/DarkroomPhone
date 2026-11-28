@@ -5,6 +5,8 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ContentResolver;
 import android.content.ContentValues;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -136,6 +138,9 @@ public class CameraActivity extends Activity {
     private volatile FilmStock selectedFilm;
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        Diagnostics.log(this, "APP START | version=" + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE
+                + ") | device=" + Build.MANUFACTURER + " " + Build.MODEL + " | Android="
+                + Build.VERSION.RELEASE + " SDK=" + Build.VERSION.SDK_INT);
         cameraManager = (CameraManager) getSystemService(CAMERA_SERVICE);
         try {
             filmStocks = FilmCatalog.all(getApplicationContext());
@@ -246,11 +251,61 @@ public class CameraActivity extends Activity {
     private void showSettingsMenu() {
         if (captureBusy.get()) return;
         String[] options = {"Adjust", "Shutter"};
-        new AlertDialog.Builder(this).setTitle("Settings")
-                .setItems(options, (dialog, which) -> {
+        TextView title = new TextView(this);
+        title.setText("Settings");
+        title.setTextColor(0xff202020);
+        title.setTextSize(20);
+        title.setPadding(24, 20, 24, 12);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setCustomTitle(title)
+                .setItems(options, (ignored, which) -> {
                     if (which == 0) showFilmSettings();
                     else if (which == 1) chooseMinimumShutter();
-                }).show();
+                }).create();
+        title.setOnLongClickListener(v -> {
+            dialog.dismiss();
+            showDiagnostics();
+            return true;
+        });
+        dialog.show();
+    }
+
+    /** Hidden diagnostics: open by long-pressing the Settings dialog title. */
+    private void showDiagnostics() {
+        Diagnostics.log(this, "DIAGNOSTICS VIEW OPENED");
+        TextView content = new TextView(this);
+        content.setText(Diagnostics.read(this));
+        content.setTextColor(0xff202020);
+        content.setTextSize(11);
+        content.setTypeface(android.graphics.Typeface.MONOSPACE);
+        content.setTextIsSelectable(true);
+        content.setPadding(18, 12, 18, 12);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(content);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Diagnostics")
+                .setView(scroll)
+                .setPositiveButton("Copy log", (d, which) -> {
+                    ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    if (clipboard != null) {
+                        clipboard.setPrimaryClip(ClipData.newPlainText("Darkroom Phone diagnostics",
+                                Diagnostics.read(this)));
+                        showStatus("Diagnostics copied to clipboard");
+                    }
+                })
+                .setNeutralButton("Share log", (d, which) -> {
+                    android.content.Intent share = new android.content.Intent(android.content.Intent.ACTION_SEND);
+                    share.setType("text/plain");
+                    share.putExtra(android.content.Intent.EXTRA_SUBJECT, "Darkroom Phone diagnostics");
+                    share.putExtra(android.content.Intent.EXTRA_TEXT, Diagnostics.read(this));
+                    startActivity(android.content.Intent.createChooser(share, "Share diagnostics"));
+                })
+                .setNegativeButton("Close", null)
+                .create();
+        dialog.show();
+        dialog.getWindow().setLayout(
+                (int) (getResources().getDisplayMetrics().widthPixels * 0.94f),
+                (int) (getResources().getDisplayMetrics().heightPixels * 0.78f));
     }
 
     private void openGalleryChooser() {
@@ -794,6 +849,9 @@ super.onDestroy();
         }
         if (!captureBusy.compareAndSet(false, true)) return;
         final long captureId = captureGeneration.incrementAndGet();
+        Diagnostics.log(this, "CAPTURE START | id=" + captureId + " cameraId=" + cameraId
+                + " rawSize=" + (rawReader == null ? "none" : rawReader.getWidth() + "x" + rawReader.getHeight())
+                + " orientation=" + rawCaptureOrientation + " film=" + (selectedFilm == null ? "neutral" : selectedFilm.id));
         cameraCapturePending = true;
         manualShutterIsoCapped = false;
         flashOverrodeMinShutter = false;
@@ -830,6 +888,9 @@ super.onDestroy();
                         CaptureRequest request, TotalCaptureResult result) {
                     if (captureGeneration.get() != captureId || !captureBusy.get()) return;
                     Long exposure = result.get(CaptureResult.SENSOR_EXPOSURE_TIME);
+                    Diagnostics.log(CameraActivity.this, "CAPTURE RESULT | id=" + captureId
+                            + " sensorTimestamp=" + result.get(CaptureResult.SENSOR_TIMESTAMP)
+                            + " exposureNs=" + exposure + " iso=" + result.get(CaptureResult.SENSOR_SENSITIVITY));
                     Integer sensitivity = result.get(CaptureResult.SENSOR_SENSITIVITY);
                     if (exposure != null && exposure > 0 && sensitivity != null && sensitivity > 0) {
                         lastAutoExposureNs = exposure;
@@ -848,6 +909,7 @@ super.onDestroy();
                 @Override public void onCaptureFailed(CameraCaptureSession s, CaptureRequest request,
                         android.hardware.camera2.CaptureFailure failure) {
                     if (captureGeneration.get() != captureId || !captureBusy.get()) return;
+                    Diagnostics.log(CameraActivity.this, "CAPTURE FAILURE | id=" + captureId + " reason=" + failure.getReason());
                     failRawCapture("RAW capture failed (reason " + failure.getReason() + ")");
                 }
             }, cameraHandler);
@@ -861,6 +923,15 @@ super.onDestroy();
         Image image = null;
         try {
             image = reader.acquireNextImage();
+            if (image != null) {
+                android.media.Image.Plane[] planes = image.getPlanes();
+                String planeInfo = planes == null ? "none" : "count=" + planes.length
+                        + (planes.length > 0 ? " rowStride=" + planes[0].getRowStride()
+                        + " pixelStride=" + planes[0].getPixelStride()
+                        + " bufferRemaining=" + planes[0].getBuffer().remaining() : "");
+                Diagnostics.log(this, "RAW IMAGE RECEIVED | size=" + image.getWidth() + "x" + image.getHeight()
+                        + " format=" + image.getFormat() + " timestamp=" + image.getTimestamp() + " " + planeInfo);
+            }
             if (image == null) {
                 failRawCapture("No RAW image was returned");
                 return;
@@ -889,6 +960,8 @@ super.onDestroy();
             if (rawDevelopmentStarted || pendingRawImage == null || pendingRawResult == null) return;
             Long resultTimestamp = pendingRawResult.get(CaptureResult.SENSOR_TIMESTAMP);
             if (resultTimestamp == null || pendingRawImage.getTimestamp() != resultTimestamp) {
+                Diagnostics.log(this, "RAW/RESULT TIMESTAMP MISMATCH | image=" + pendingRawImage.getTimestamp()
+                        + " result=" + resultTimestamp + " — dropping unmatched RAW frame");
                 pendingRawImage.close();
                 pendingRawImage = null;
                 return;
@@ -905,6 +978,7 @@ super.onDestroy();
 
     private void failRawCapture(String reason) {
         if (!rawFailureStarted.compareAndSet(false, true)) return;
+        Diagnostics.log(this, "CAPTURE/DEVELOPMENT FAILURE | " + reason);
         cameraCapturePending = false;
         Image stale = null;
         synchronized (rawCaptureLock) {
@@ -924,6 +998,11 @@ super.onDestroy();
         final DevelopSettings settings = Prefs.settings(getApplicationContext(), film);
         final String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
         showStatus("Writing DNG, denoising and applying " + film.name + "…");
+        Diagnostics.log(this, "RAW DEVELOPMENT QUEUED | image=" + rawImage.getWidth() + "x" + rawImage.getHeight()
+                + " timestamp=" + rawImage.getTimestamp() + " resultTimestamp=" + result.get(CaptureResult.SENSOR_TIMESTAMP)
+                + " exposureNs=" + result.get(CaptureResult.SENSOR_EXPOSURE_TIME)
+                + " iso=" + result.get(CaptureResult.SENSOR_SENSITIVITY)
+                + " film=" + film.id + " settings=" + settings);
         try {
             processingExecutor.execute(() -> {
                 File dngTemp = null;
@@ -944,9 +1023,17 @@ super.onDestroy();
                     } finally {
                         rawImage.close();
                     }
+                    Size sensorArray = captureCharacteristics.get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE);
+                    Diagnostics.log(CameraActivity.this, "DNG WRITTEN | path=" + dngTemp.getAbsolutePath()
+                            + " bytes=" + dngTemp.length() + " imageSize=" + rawReaderSizeText()
+                            + " sensorPixelArray=" + (sensorArray == null ? "unknown" : sensorArray.getWidth() + "x" + sensorArray.getHeight())
+                            + " resultTimestamp=" + result.get(CaptureResult.SENSOR_TIMESTAMP));
 
                     showStatus("Demosaicing RAW to 16-bit RGB with LibRaw…");
+                    Diagnostics.log(CameraActivity.this, "LIBRAW DECODE START | dngBytes=" + dngTemp.length());
                     RawDngDecoder.DecodedRgb16 decoded = RawDngDecoder.decodeToRgb16(dngTemp);
+                    Diagnostics.log(CameraActivity.this, "LIBRAW DECODE SUCCESS | rgb=" + decoded.width + "x" + decoded.height
+                            + " samples=" + decoded.pixels.length + " expectedSamples=" + ((long) decoded.width * decoded.height * 3L));
                     try {
                         developedTemp = File.createTempFile("darkroom-developed-", ".jpg", getCacheDir());
                         File scratch = new File(getCacheDir(), "darkroom-work");
@@ -957,6 +1044,9 @@ super.onDestroy();
                             @Override public void onStage(String stage, int percent) {
                                 if (percent == lastPercent) return;
                                 lastPercent = percent;
+                                if (percent == 100 || percent % 10 == 0) {
+                                    Diagnostics.log(CameraActivity.this, "FILM PIPELINE | " + stage + " " + percent + "%");
+                                }
                                 showStatus(film.name + "  •  " + stage + " " + percent + "%");
                             }
                             @Override public boolean isCancelled() { return false; }
@@ -971,6 +1061,7 @@ super.onDestroy();
                             : manualShutterIsoCapped ? "  •  ISO limit reached" : "";
                     finishCapture("Saved RAW-developed JPEG • " + film.name + captureNote);
                 } catch (Exception | LinkageError | OutOfMemoryError e) {
+                    Diagnostics.log(CameraActivity.this, "RAW DEVELOPMENT EXCEPTION", e);
                     failRawCapture("RAW development failed: " + e.getMessage());
                 } finally {
                     try { rawImage.close(); } catch (Exception ignored) { }
