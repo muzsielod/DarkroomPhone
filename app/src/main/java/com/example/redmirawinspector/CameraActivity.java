@@ -336,11 +336,48 @@ public class CameraActivity extends Activity {
         android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_VIEW);
         intent.setDataAndType(latestPhoto, "image/*");
         intent.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        try {
-            startActivity(intent);
-        } catch (Exception e) {
-            showStatus("No gallery app is available: " + e.getMessage());
+
+        android.content.SharedPreferences prefs =
+                getSharedPreferences("camera_controls", MODE_PRIVATE);
+        String savedPackage = prefs.getString("gallery_package", null);
+        if (savedPackage != null) {
+            try {
+                intent.setPackage(savedPackage);
+                startActivity(intent);
+                return;
+            } catch (Exception e) {
+                // The selected gallery may have been removed or disabled.
+                prefs.edit().remove("gallery_package").apply();
+                intent.setPackage(null);
+            }
         }
+
+        List<android.content.pm.ResolveInfo> handlers =
+                getPackageManager().queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY);
+        if (handlers == null || handlers.isEmpty()) {
+            showStatus("No gallery app is available");
+            return;
+        }
+        final List<android.content.pm.ResolveInfo> choices = handlers;
+        CharSequence[] labels = new CharSequence[choices.size()];
+        for (int i = 0; i < choices.size(); i++) {
+            labels[i] = choices.get(i).loadLabel(getPackageManager());
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Choose gallery")
+                .setItems(labels, (dialog, which) -> {
+                    String packageName = choices.get(which).activityInfo.packageName;
+                    prefs.edit().putString("gallery_package", packageName).apply();
+                    try {
+                        intent.setPackage(packageName);
+                        startActivity(intent);
+                    } catch (Exception e) {
+                        prefs.edit().remove("gallery_package").apply();
+                        showStatus("Could not open gallery: " + e.getMessage());
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     private void refreshGalleryThumbnail() {
