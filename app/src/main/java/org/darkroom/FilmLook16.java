@@ -600,8 +600,13 @@ public final class FilmLook16 {
         return t * t * (768 - 2 * t) >> 16;
     }
     private static int lerp(int a, int b, int c, int d, int wx, int wy) {
-        return (((a * (256 - wx) + b * wx) * (256 - wy))
-                + ((c * (256 - wx) + d * wx) * wy)) >> 16;
+        // RGB16 interpolation can exceed Integer.MAX_VALUE before the final >> 16.
+        // Promote the weighted sums before multiplying so bright glow samples cannot
+        // wrap negative and become invalid SRGB_TO_LINEAR lookup-table indices.
+        long top = (long) a * (256 - wx) + (long) b * wx;
+        long bottom = (long) c * (256 - wx) + (long) d * wx;
+        long value = top * (256 - wy) + bottom * wy;
+        return (int) ((value + 32768L) >> 16);
     }
     private static long pack(int r, int g, int b) {
         return ((long) r << 32) | ((long) g << 16) | (long) b;
