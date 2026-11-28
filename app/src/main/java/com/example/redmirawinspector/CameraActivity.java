@@ -220,13 +220,16 @@ public class CameraActivity extends Activity {
         LinearLayout leftControls = new LinearLayout(this);
         leftControls.setOrientation(LinearLayout.VERTICAL);
         leftControls.setGravity(Gravity.CENTER);
+        int galleryHeight = (int) (68 * getResources().getDisplayMetrics().density);
         filmButton = makeButton("Film: " + (selectedFilm == null ? "Neutral" : selectedFilm.name));
         filmButton.setOnClickListener(v -> chooseFilm());
-        leftControls.addView(filmButton, new LinearLayout.LayoutParams(-1, -2));
-        Button settingsButton = makeButton("Settings");
-        settingsButton.setOnClickListener(v -> showSettingsMenu());
-        leftControls.addView(settingsButton, new LinearLayout.LayoutParams(-1, -2));
-        row.addView(leftControls, new LinearLayout.LayoutParams(0, -2, 1.15f));
+        filmButton.setOnLongClickListener(v -> {
+            showSettingsMenu();
+            return true;
+        });
+        filmButton.setContentDescription("Select film. Long-press for settings.");
+        leftControls.addView(filmButton, new LinearLayout.LayoutParams(-1, galleryHeight));
+        row.addView(leftControls, new LinearLayout.LayoutParams(0, galleryHeight, 1.15f));
         shutterButton = makeButton("●");
         shutterButton.setTextSize(30);
         shutterButton.setMinHeight((int) (68 * getResources().getDisplayMetrics().density));
@@ -239,7 +242,6 @@ public class CameraActivity extends Activity {
         galleryButton.setScaleType(ImageView.ScaleType.CENTER_CROP);
         galleryButton.setContentDescription("Open latest photo in gallery");
         galleryButton.setOnClickListener(v -> openGalleryChooser());
-        int galleryHeight = (int) (68 * getResources().getDisplayMetrics().density);
         row.addView(galleryButton, new LinearLayout.LayoutParams(0, galleryHeight, 1.15f));
         controls.addView(row);
         root.addView(controls, new LinearLayout.LayoutParams(-1, -2));
