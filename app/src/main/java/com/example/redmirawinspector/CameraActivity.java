@@ -1077,6 +1077,11 @@ super.onDestroy();
         }
     }
 
+    private String rawReaderSizeText() {
+        ImageReader reader = rawReader;
+        return reader == null ? "reader-closed" : reader.getWidth() + "x" + reader.getHeight();
+    }
+
     private void releaseRetainedRawReader() {
         ImageReader reader;
         synchronized (rawCaptureLock) {
