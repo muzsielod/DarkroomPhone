@@ -230,6 +230,8 @@ public class CameraActivity extends Activity {
         filmButton.setTextSize(11);
         filmButton.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
         filmButton.setLetterSpacing(0.04f);
+        filmButton.setMaxLines(1);
+        filmButton.setEllipsize(android.text.TextUtils.TruncateAt.END);
         filmButton.setBackground(retroPanel(0xff405044, 0xff29372f, 9, 1));
         filmButton.setElevation(0);
         filmButton.setOnClickListener(v -> chooseFilm());
@@ -348,7 +350,7 @@ public class CameraActivity extends Activity {
     private void refreshGalleryThumbnail(Uri photoUri) {
         if (galleryButton == null) return;
         galleryButton.setImageDrawable(null);
-        galleryButton.setBackgroundColor(0xff000000);
+        galleryButton.setBackground(retroPanel(0xff76634d, 0xff514638, 9, 2));
         if (photoUri == null) {
             galleryButton.setContentDescription("No photos yet");
             return;
