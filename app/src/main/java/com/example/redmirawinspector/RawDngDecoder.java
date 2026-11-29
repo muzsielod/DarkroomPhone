@@ -27,7 +27,42 @@ final class RawDngDecoder {
         }
     }
 
+    // The phone RAW path needs a modest scene exposure lift to match the reference
+    // dcraw rendering while retaining highlight detail. Applied in linear light
+    // before the film profile, so it does not alter individual film-stock settings.
+    private static final int[] RAW_EXPOSURE_LUT = makeRawExposureLut();
+
     private RawDngDecoder() { }
+
+    private static int[] makeRawExposureLut() {
+        final double exposure = Math.pow(2.0, 0.65); // +0.65 EV
+        final double shoulderStart = 0.72;
+        final double shoulderSpan = 1.0 - shoulderStart;
+        int[] lut = new int[65536];
+        for (int i = 0; i < lut.length; i++) {
+            double srgb = i / 65535.0;
+            double linear = srgb <= 0.04045
+                    ? srgb / 12.92
+                    : Math.pow((srgb + 0.055) / 1.055, 2.4);
+            double exposed = linear * exposure;
+            if (exposed > shoulderStart) {
+                exposed = shoulderStart + shoulderSpan
+                        * (1.0 - Math.exp(-(exposed - shoulderStart) / shoulderSpan));
+            }
+            exposed = Math.max(0.0, Math.min(1.0, exposed));
+            double encoded = exposed <= 0.0031308
+                    ? exposed * 12.92
+                    : 1.055 * Math.pow(exposed, 1.0 / 2.4) - 0.055;
+            lut[i] = (int) Math.round(encoded * 65535.0);
+        }
+        return lut;
+    }
+
+    private static void applyRawExposure(short[] pixels) {
+        for (int i = 0; i < pixels.length; i++) {
+            pixels[i] = (short) RAW_EXPOSURE_LUT[pixels[i] & 0xffff];
+        }
+    }
 
     /**
      * Demosaics a DNG to 16-bit-per-channel sRGB.
@@ -58,6 +93,7 @@ final class RawDngDecoder {
                 throw new IOException("LibRaw returned invalid 16-bit RGB dimensions or sample count");
             }
 
+            applyRawExposure(pixels);
             DecodedRgb16 result = new DecodedRgb16(width, height, pixels);
             pixels = null; // Ownership transfers to the caller.
             return result;
