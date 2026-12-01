@@ -61,6 +61,7 @@ final class RawDngDecoder {
                 throw new IOException("LibRaw returned invalid 16-bit RGB dimensions or sample count");
             }
 
+            RawExposure.normalize(pixels);
             DecodedRgb16 result = new DecodedRgb16(width, height, pixels);
             pixels = null; // Ownership transfers to the caller.
             return result;
