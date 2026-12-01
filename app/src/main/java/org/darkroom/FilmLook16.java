@@ -31,7 +31,7 @@ public final class FilmLook16 {
     private final int rh, mrr, mrg, mrb, mgr, mgg, mgb, mbr, mbg, mbb;
     private final int irG, irB, irR, grainColour, glowAmt, glowR, glowG, glowB;
     private final int glowRadius, halationThreshold, halationSoftness, halationBloom;
-    private final GrainField grainMedium;
+    private final GrainField grainMedium, grainCoarse;
     private int[] lumH, cbH, crH, cbT, crT, cbF, crF, lumBuf;
     private short[] glowR16, glowG16, glowB16;
     private int gw, gh;
@@ -68,9 +68,11 @@ public final class FilmLook16 {
         }
 
         grainAmt = settings.grain * 44 / 100;
+        int mediumCell = FilmLook.grainCellForSize(width, height, stock.grainSize);
         grainMedium = grainAmt > 0
-                ? new GrainField(width, FilmLook.grainCellForSize(width, height, stock.grainSize), seed ^ 0x6d2b79f5)
-                : null;
+                ? new GrainField(width, mediumCell, seed ^ 0x6d2b79f5) : null;
+        grainCoarse = grainAmt > 0
+                ? new GrainField(width, Math.min(288, mediumCell * 3), seed ^ 0x4cf5ad43) : null;
         grainColour = (int) Math.round(256 * stock.grainColor);
         prepareGrainTone(stock);
         prepareColorTables(stock, settings);
@@ -193,7 +195,10 @@ public final class FilmLook16 {
 
         for (int j = 0; j < rows; j++) {
             int ri = j + topRows, gy = y0 + j;
-            if (grainAmt > 0) grainMedium.prepareRow(gy);
+            if (grainAmt > 0) {
+                grainMedium.prepareRow(gy);
+                grainCoarse.prepareRow(gy);
+            }
             int ca = Math.max(0, Math.min(hr - 1, (ri - 1) >> 1));
             int cb2 = Math.max(0, Math.min(hr - 1, ((ri - 1) >> 1) + 1));
             int cwy = (ri & 1) == 0 ? 192 : 64;
@@ -285,13 +290,16 @@ public final class FilmLook16 {
                 if (grainAmt > 0) {
                     int lum8 = to8((77 * r + 151 * g + 28 * b) >> 8);
                     int medium = grainMedium.sample(x, gy);
-                    int baseNoise = compositeGrainNoise(noise(x, gy, seed), medium);
+                    int coarse = grainCoarse.sample(x, gy);
+                    int baseNoise = compositeGrainNoise(noise(x, gy, seed), medium, coarse);
                     int scale = grainAmt * grainTone[lum8];
                     int delta = (baseNoise * scale) >> 16;
                     int gain = GRAIN_GAIN[clamp8(delta + GRAIN_GAIN_CENTER)];
                     if (grainColour > 0 && !bw) {
-                        int rn = compositeGrainNoise(noise(x, gy, seed ^ 0x5bd1e995), medium);
-                        int bn = compositeGrainNoise(noise(x, gy, seed ^ 0x1b873593), medium);
+                        int rn = compositeGrainNoise(
+                                noise(x, gy, seed ^ 0x5bd1e995), medium, coarse);
+                        int bn = compositeGrainNoise(
+                                noise(x, gy, seed ^ 0x1b873593), medium, coarse);
                         int rd = (rn * scale) >> 16, bd = (bn * scale) >> 16;
                         rd = (delta * (256 - grainColour) + rd * grainColour) >> 8;
                         bd = (delta * (256 - grainColour) + bd * grainColour) >> 8;
@@ -578,11 +586,19 @@ public final class FilmLook16 {
             table[d + GRAIN_GAIN_CENTER] = (int) Math.round(256.0 * Math.pow(2.0, d / 48.0));
         return table;
     }
-    private static int compositeGrainNoise(int fine, int medium) {
-        return (fine * 144 + medium * 112) * 300 >> 16;
+    private static int compositeGrainNoise(int fine, int medium, int coarse) {
+        // Three zero-centred bands: pixel-scale texture, emulsion clumping, and broad density
+        // variation. The weights sum to 256; the final scale keeps the former grain strength.
+        return (fine * 120 + medium * 96 + coarse * 40) * 168 >> 16;
     }
     private static int noise(int x, int y, int seed) {
-        return (hash(x, y, seed) & 255) + (hash(x + 977, y + 313, seed) & 255) - 255;
+        // Four independent uniform samples form a smoother, near-Gaussian distribution than
+        // the old two-sample triangular noise. The symmetric rounding keeps its mean at zero.
+        int centered = (hash(x, y, seed) & 255)
+                + (hash(x + 977, y + 313, seed) & 255)
+                + (hash(x + 1999, y + 811, seed) & 255)
+                + (hash(x + 3253, y + 1877, seed) & 255) - 510;
+        return centered < 0 ? -((-centered + 1) >> 1) : (centered + 1) >> 1;
     }
     private static int hash(int x, int y, int seed) {
         int h = x * 0x27d4eb2d ^ y * 0x165667b1 ^ seed;
@@ -599,8 +615,13 @@ public final class FilmLook16 {
         return t * t * (768 - 2 * t) >> 16;
     }
     private static int lerp(int a, int b, int c, int d, int wx, int wy) {
-        return (((a * (256 - wx) + b * wx) * (256 - wy))
-                + ((c * (256 - wx) + d * wx) * wy)) >> 16;
+        // RGB16 interpolation can exceed Integer.MAX_VALUE before the final >> 16.
+        // Promote the weighted sums before multiplying so bright glow samples cannot
+        // wrap negative and become invalid SRGB_TO_LINEAR lookup-table indices.
+        long top = (long) a * (256 - wx) + (long) b * wx;
+        long bottom = (long) c * (256 - wx) + (long) d * wx;
+        long value = top * (256 - wy) + bottom * wy;
+        return (int) ((value + 32768L) >> 16);
     }
     private static long pack(int r, int g, int b) {
         return ((long) r << 32) | ((long) g << 16) | (long) b;

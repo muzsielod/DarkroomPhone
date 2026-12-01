@@ -37,6 +37,8 @@ public final class Libraw {
     public static native void setOutputBps(int outputBps);
     public static native void setQuality(int quality);
     public static native void setHalfSize(boolean halfSize);
+    /** Enable LibRaw FBDD denoising before demosaicing: 1=light, 2=full. */
+    public static native void setFbddNoiseReduction(int level);
     public static native void setGamma(double g1, double g2);
     public static native String getCameraList();
     public static native byte[] getThumbnail(String file);

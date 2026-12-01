@@ -9,7 +9,7 @@ package org.darkroom;
  * detail untouched) -> optional infrared / full-spectrum stage -> stock-specific colour or
  * panchromatic response -> detail/sharpness -> highlight/shadow tone -> halation glow ->
  * density-aware grain. Monochrome colour filters are evaluated as linear-light exposure weights.
- * Grain combines fine noise with two correlated scales, then perturbs linear-light exposure
+ * Grain combines fine noise with two correlated spatial bands, then perturbs linear-light exposure
  * before converting back to sRGB. Its spatial scale is relative to image dimensions.
  *
  * Colour denoise: chroma is averaged to half resolution, then filtered with a two-pass joint
@@ -21,7 +21,7 @@ public class FilmLook {
     private final int[] lutR = new int[256], lutG = new int[256], lutB = new int[256];
     private final boolean bw;
     private final int sat, grainAmt, seed, imgW, imgH, glowAmt, rh;
-    private final GrainField grainMedium;
+    private final GrainField grainMedium, grainCoarse;
     private final int[] grainTone = new int[256];
     private static final int GRAIN_GAIN_CENTER = 80; // covers the three-scale blend at maximum slider strength
     private static final int[] GRAIN_GAIN = makeGrainGainTable();
@@ -77,12 +77,15 @@ public class FilmLook {
         }
         this.highlightTone = s.highlightTone;
         this.shadowTone = s.shadowTone;
-        this.grainAmt = s.grain * 44 / 100; // restrained two-scale grain; lower strength avoids a digital overlay
+        this.grainAmt = s.grain * 44 / 100; // restrained three-scale grain; avoid a digital overlay
         if (grainAmt > 0) {
             int mediumCell = grainCellForSize(imgW, imgH, st.grainSize);
             this.grainMedium = new GrainField(imgW, mediumCell, seed ^ 0x6d2b79f5);
+            this.grainCoarse = new GrainField(imgW, Math.min(288, mediumCell * 3),
+                    seed ^ 0x4cf5ad43);
         } else {
             this.grainMedium = null;
+            this.grainCoarse = null;
         }
         prepareGrainTone(st);
         this.grainColour = (int) Math.round(256 * st.grainColor);
@@ -461,8 +464,13 @@ public class FilmLook {
     }
 
     private static int noise(int x, int y, int seed) {
-        // The sum of two independent uniform samples gives a soft triangular distribution.
-        return (hash(x, y, seed) & 255) + (hash(x + 977, y + 313, seed) & 255) - 255;
+        // Four independent uniform samples form a smoother, near-Gaussian distribution than
+        // the old two-sample triangular noise. The symmetric rounding keeps its mean at zero.
+        int centered = (hash(x, y, seed) & 255)
+                + (hash(x + 977, y + 313, seed) & 255)
+                + (hash(x + 1999, y + 811, seed) & 255)
+                + (hash(x + 3253, y + 1877, seed) & 255) - 510;
+        return centered < 0 ? -((-centered + 1) >> 1) : (centered + 1) >> 1;
     }
 
     /**
@@ -569,11 +577,10 @@ public class FilmLook {
         return LINEAR_TO_SRGB[index];
     }
 
-    private static int compositeGrainNoise(int fine, int medium) {
-        // Only fine and medium scales are retained. The broad coarse clumps are deliberately
-        // removed; medium grain adds natural local variation without the conspicuous blobs.
-        // Weights sum to 256, keeping the blend's scale predictable.
-        return (fine * 144 + medium * 112) * 300 >> 16;
+    private static int compositeGrainNoise(int fine, int medium, int coarse) {
+        // Three zero-centred bands: pixel-scale texture, emulsion clumping, and broad density
+        // variation. The weights sum to 256; the final scale keeps the former grain strength.
+        return (fine * 120 + medium * 96 + coarse * 40) * 168 >> 16;
     }
 
     /**
@@ -587,6 +594,7 @@ public class FilmLook {
             int ri = j + topRows, gy = y0 + j;
             if (grainAmt > 0) {
                 grainMedium.prepareRow(gy);
+                grainCoarse.prepareRow(gy);
             }
             int hwC = (w + 1) >> 1, hrC = (inRows + 1) >> 1;
             int ca = Math.max(0, Math.min(hrC - 1, (ri - 1) >> 1)), cb2 = Math.max(0, Math.min(hrC - 1, ((ri - 1) >> 1) + 1));
@@ -679,8 +687,9 @@ public class FilmLook {
                 if (grainAmt > 0) {
                     int l = (77 * r + 151 * g + 28 * b) >> 8;
                     int medium = grainMedium.sample(x, gy);
+                    int coarse = grainCoarse.sample(x, gy);
                     int fine = noise(x, gy, seed);
-                    int baseNoise = compositeGrainNoise(fine, medium);
+                    int baseNoise = compositeGrainNoise(fine, medium, coarse);
                     int scale = grainAmt * grainTone[l];
                     int delta = (baseNoise * scale) >> 16;
                     int gain = GRAIN_GAIN[clamp(delta + GRAIN_GAIN_CENTER)];
@@ -688,9 +697,9 @@ public class FilmLook {
                         // Keep the medium/coarse structure correlated between dye layers while
                         // allowing each layer its own fine-grain placement.
                         int redNoise = compositeGrainNoise(
-                            noise(x, gy, seed ^ 0x5bd1e995), medium);
+                            noise(x, gy, seed ^ 0x5bd1e995), medium, coarse);
                         int blueNoise = compositeGrainNoise(
-                            noise(x, gy, seed ^ 0x1b873593), medium);
+                            noise(x, gy, seed ^ 0x1b873593), medium, coarse);
                         int redDelta = (redNoise * scale) >> 16;
                         int blueDelta = (blueNoise * scale) >> 16;
                         redDelta = (delta * (256 - grainColour) + redDelta * grainColour) >> 8;
